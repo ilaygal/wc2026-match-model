@@ -1,0 +1,33 @@
+# Blend weights for the final probability per market.
+# Phase 1: Poisson disabled, so weights re-normalise across Elo + market.
+blend:
+  poisson: 0.45
+  elo:     0.35
+  market:  0.20
+
+# Bet acceptance thresholds.
+value:
+  min_edge: 0.04         # edge = p_model * decimal_odds - 1
+  min_probability: 0.35  # reject long shots — only bets model is reasonably confident about
+
+# Bankroll unit (informational only — tool does not place bets).
+bankroll:
+  unit_ils: 10
+  max_units_per_pick: 2
+
+# Elo settings.
+elo:
+  k_factor: 60
+  home_advantage: 60      # added to home Elo, 0 for neutral WC venues
+  initial_ratings_file: data/elo_initial.json
+
+# Pre-match digest cadence (minutes before kickoff).
+digest_offsets_min: [180, 30]
+
+# Markets to evaluate.
+markets:
+  - h2h          # 1X2 — bookmaker prices available
+  - totals       # over/under 2.5 — bookmaker prices available
+  # btts — no bookmaker data from free tier; model shows Elo estimate only
+
+timezone: Asia/Jerusalem
