@@ -24,7 +24,7 @@ from src.ingest.news import fetch_team_news
 from src.ingest.form import fetch_team_wc_stats
 from src.model.blend import blend_probabilities
 from src.model.scores import top_scores
-from src.model.tournament import simulate_tournament
+from src.model.tournament import simulate_tournament, TOP_PLAYERS
 from src.value import find_value
 from src.delivery import email as email_mod
 from src.delivery.render import build_subject, render_report
@@ -153,6 +153,8 @@ def _analyse(fx_id: str) -> dict:
             "form_home": home_form,
             "form_away": away_form,
             "news": news,
+            "home_scorers": TOP_PLAYERS.get(home, [])[:3],
+            "away_scorers": TOP_PLAYERS.get(away, [])[:3],
         }
 
 
@@ -180,15 +182,17 @@ def _upcoming_fixtures(limit: int = 20):
 # ── routes ───────────────────────────────────────────────────────────────────
 
 HTML = """<!DOCTYPE html>
-<html lang="en">
+<html lang="he" id="htmlRoot">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WC 2026 Betting</title>
+<title>מונדיאל 2026 — ניתוח הימורים</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Heebo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Inter', 'Segoe UI', sans-serif; background: #060a0f; color: #e2e8f0; min-height: 100vh; }
+  body { font-family: 'Heebo', 'Inter', 'Segoe UI', sans-serif; background: #05080e; color: #e2e8f0; min-height: 100vh; }
+  html[lang="en"] body { font-family: 'Inter', 'Segoe UI', sans-serif; }
 
   /* ── Header ── */
   header {
@@ -207,6 +211,7 @@ HTML = """<!DOCTYPE html>
   .btn-sync:hover { background: #2d5a8e; }
   .btn-tourn { background: rgba(49,33,7,.9); color: #fbbf24; border: 1px solid #7c520044; }
   .btn-tourn:hover { background: #4a3209; }
+  .btn-lang { background: rgba(30,40,60,.9); color: #94a3b8; border: 1px solid #1e304055; font-weight: 800; letter-spacing: .5px; min-width: 38px; }
   .sync-msg { font-size: .72rem; color: #475569; }
   .spinner { display:none; width:13px; height:13px; border:2px solid #1e3a5f;
              border-top-color:#60a5fa; border-radius:50%; animation:spin .7s linear infinite; flex-shrink:0; }
@@ -388,6 +393,38 @@ HTML = """<!DOCTYPE html>
   .sr-team { font-size:.68rem; color:#475569; }
   .sr-xg { font-size:.8rem; color:#60a5fa; font-weight:700; }
 
+  /* ── Prob bar comparison ── */
+  .prob-bar-section { margin-bottom: 14px; }
+  .prob-bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .pbr-label { font-size: .72rem; font-weight: 700; width: 110px; flex-shrink: 0; color: #94a3b8; }
+  .pbr-track { flex: 1; height: 28px; background: #0c1828; border-radius: 8px; overflow: hidden; position: relative; }
+  .pbr-fill { height: 100%; border-radius: 8px; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; font-size: .78rem; font-weight: 900; color: #fff; transition: width .6s cubic-bezier(.4,0,.2,1); min-width: 32px; }
+  .pbr-fill-h { background: linear-gradient(90deg, #16a34a, #4ade80); }
+  .pbr-fill-d { background: linear-gradient(90deg, #92400e, #f59e0b); }
+  .pbr-fill-a { background: linear-gradient(90deg, #1d4ed8, #60a5fa); }
+  .pbr-pct { font-size: .85rem; font-weight: 900; width: 40px; text-align: right; flex-shrink: 0; }
+  .pbr-pct-h { color: #4ade80; }
+  .pbr-pct-d { color: #fbbf24; }
+  .pbr-pct-a { color: #60a5fa; }
+
+  /* ── Scorers ── */
+  .scorers-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .scorer-team-block { background: #080f1a; border: 1px solid #111c2e; border-radius: 12px; padding: 12px; }
+  .stb-team { font-size: .65rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+  .stb-flag { font-size: 1rem; margin-right: 5px; }
+  .player-card { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #0a1421; }
+  .player-card:last-child { border-bottom: none; }
+  .pc-num { width: 20px; height: 20px; background: #0c1828; border: 1px solid #1e3350; border-radius: 5px; font-size: .62rem; font-weight: 900; display: flex; align-items: center; justify-content: center; color: #475569; flex-shrink: 0; }
+  .pc-num-1 { background: #1c1408; border-color: #92400e55; color: #fbbf24; }
+  .pc-num-2 { background: #0c1828; border-color: #1e3a5f55; color: #60a5fa; }
+  .pc-num-3 { background: #0c1828; border-color: #2d1c0e55; color: #a16207; }
+  .pc-name { font-size: .82rem; font-weight: 700; color: #e2e8f0; }
+
+  /* ── Sources ── */
+  .sources-bar { background: #050810; border-top: 1px solid #0d1421; padding: 10px 20px; font-size: .65rem; color: #1e2d3d; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .sources-bar a { color: #1e3a5f; text-decoration: none; }
+  .sources-bar a:hover { color: #334155; }
+
   /* ── Toast ── */
   .toast { position:fixed; bottom:20px; right:20px; background:linear-gradient(135deg,#052e16,#064e1c);
            border:1px solid #16a34a55; color:#4ade80; padding:11px 18px; border-radius:10px;
@@ -443,24 +480,25 @@ HTML = """<!DOCTYPE html>
 
 <header>
   <div class="header-left">
-    <span style="font-size:1.6rem">&#x26BD;</span>
+    <span style="font-size:1.7rem">&#x26BD;</span>
     <div>
-      <h1>World Cup 2026</h1>
-      <div class="sub">Betting Intelligence</div>
+      <h1 id="hTitle">מונדיאל 2026</h1>
+      <div class="sub" id="hSub">ניתוח חכם להימורים</div>
     </div>
   </div>
   <div class="header-right">
     <div class="spinner" id="syncSpinner"></div>
     <span class="sync-msg" id="syncStatus"></span>
-    <button class="btn btn-sync" onclick="syncData()">&#x1F504; Sync</button>
-    <button class="btn btn-tourn" onclick="openTournament()">&#x1F3C6; Predict</button>
+    <button class="btn btn-lang" onclick="toggleLang()" id="langBtn">EN</button>
+    <button class="btn btn-sync" onclick="syncData()" id="syncBtn">&#x1F504; <span id="syncLabel">עדכן</span></button>
+    <button class="btn btn-tourn" onclick="openTournament()" id="tournBtn">&#x1F3C6; <span id="predictLabel">פרדיקטור</span></button>
   </div>
 </header>
 
 <div class="layout">
   <!-- Sidebar: match list -->
   <div class="sidebar">
-    <div class="sidebar-title">Upcoming Matches</div>
+    <div class="sidebar-title" id="sidebarTitle">משחקים קרובים</div>
     <div id="matchesGrid"><div style="color:#334155;font-size:.8rem;padding:8px;">Loading…</div></div>
   </div>
 
@@ -468,19 +506,17 @@ HTML = """<!DOCTYPE html>
   <div class="main" id="mainArea">
     <div class="placeholder" id="placeholder">
       <div class="icon">&#x26BD;</div>
-      <p>Select a match from the left to see the analysis</p>
+      <p id="placeholderText">בחר משחק מהרשימה</p>
     </div>
     <div id="analysis" style="display:none">
       <div id="matchHeader"></div>
       <div id="pickCard"></div>
       <div id="probsSection"></div>
       <div id="scoresSection"></div>
+      <div id="scorersSection"></div>
       <div id="betsSection"></div>
       <div id="statsSection"></div>
       <div id="newsSection"></div>
-      <button class="btn btn-email" id="emailBtn" onclick="sendEmail()" style="display:none">
-        &#x1F4E7; Send full analysis to my email
-      </button>
     </div>
   </div>
 </div>
@@ -489,14 +525,122 @@ HTML = """<!DOCTYPE html>
 <div class="modal-bg" id="tournModal">
   <div class="modal">
     <button class="modal-close" onclick="closeTournament()">&#x2715;</button>
-    <h2>&#x1F3C6; Tournament Prediction — 5,000 simulations</h2>
-    <div id="tournContent"><div style="color:#64748b">Loading...</div></div>
+    <h2 id="tournModalTitle">&#x1F3C6; פרדיקטור מונדיאל</h2>
+    <div id="tournContent"><div style="color:#475569">טוען…</div></div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
+<div class="sources-bar" id="sourcesBar">
+  <span id="srcLabel">מקורות:</span>
+  <a href="https://www.football-data.org" target="_blank">football-data.org</a> &bull;
+  <a href="https://the-odds-api.com" target="_blank">the-odds-api.com</a> &bull;
+  <a href="https://www.eloratings.net" target="_blank">eloratings.net</a> &bull;
+  <span style="color:#111c2e">BBC Sport / ESPN / The Guardian RSS</span>
+</div>
+
 <script>
+// ── Translations ─────────────────────────────────────────────────────────────
+const T = {
+  he: {
+    title:'מונדיאל 2026', sub:'ניתוח חכם להימורים', sync:'עדכן', predict:'פרדיקטור',
+    matches:'משחקים קרובים', loading:'טוען…', no_fixtures:'אין משחקים. לחץ עדכן.',
+    select:'בחר משחק מהרשימה', group:'שלב הבתים', venue:'מגרש', kickoff:'קיקאוף',
+    verdict:'הניחוש שלנו', best_bet:'ההימור הטוב ביותר', also:'גם שווה לשקול',
+    no_bet:'אין הימור מומלץ', best_guess:'ניחוש הכי טוב',
+    model_says:'המודל נותן', bookmaker_says:'הבוקמייקר מגלם', edge:'יתרון',
+    confidence:'ביטחון', high:'גבוה', medium:'בינוני', low:'נמוך',
+    combo:'קומבינציה', combo_note:'שלב שני הימורים לתגמול גבוה יותר',
+    probs:'הסתברויות', home_win:'ניצחון בית', draw:'תיקו', away_win:'ניצחון חוץ',
+    over:'מעל 2.5 שערים', btts:'שני הקבוצות מבקיעות',
+    scores:'תוצאות מדוייקות', xg:'שערים צפויים', score_note:'בכדורגל כל תוצאה מדויקת ~8-16% — אלה הסבירות הגבוהות',
+    scorers:'מבקיעים צפויים', scorers_note:'מבוסס על חלוקת xG לפי שחקן',
+    bets:'כל ההימורים', bet:'הימור', chance:'סיכוי', odds_col:'יחס',
+    worth:'שווה?', yes_val:'✅ כן', no_val:'דלג',
+    winner_note:'⚠️ השווה תמיד ביחסים בווינר לפני ביצוע הימור',
+    stats:'סטטיסטיקות', elo_label:'דירוג כוח', wc_form:'ביצועים במונדיאל 2026',
+    no_wc:'לא שיחק עדיין', played:'שיחק', scored:'הבקיע', conceded:'ספג',
+    news:'חדשות', no_news:'לא נמצאו חדשות לקבוצות אלה.',
+    src:'מקורות:', tourn_title:'פרדיקטור מונדיאל — 5,000 סימולציות',
+    tourn_winner:'מי יזכה?', tourn_scorer:'מלך השערים', tourn_simul:'סימולציות',
+    tourn_note:'⚠️ מבקיע הגג מוערך לפי xG קבוצתי — נתוני שחקנים מוגבלים.',
+    elo_note:'Elo = דירוג כוח עולמי. מובילים: ארגנטינה ~2150, ברזיל/צרפת ~2090.'
+  },
+  en: {
+    title:'World Cup 2026', sub:'Smart Betting Analysis', sync:'Sync', predict:'Predictor',
+    matches:'Upcoming Matches', loading:'Loading…', no_fixtures:'No fixtures. Click Sync.',
+    select:'Select a match from the list', group:'Group Stage', venue:'Venue', kickoff:'Kickoff',
+    verdict:'Our Prediction', best_bet:'Best Bet', also:'Also consider',
+    no_bet:'No bet recommended', best_guess:'Best guess',
+    model_says:'Model gives', bookmaker_says:'Bookmaker implies', edge:'Edge',
+    confidence:'Confidence', high:'High', medium:'Medium', low:'Low',
+    combo:'Combo Bet', combo_note:'Combine both bets for higher reward',
+    probs:'Probabilities', home_win:'Home Win', draw:'Draw', away_win:'Away Win',
+    over:'Over 2.5 Goals', btts:'Both Teams Score',
+    scores:'Exact Scores', xg:'Expected Goals', score_note:'Each exact score is ~8-16% in football — these are the highest likelihood ones',
+    scorers:'Predicted Goal Scorers', scorers_note:'Based on xG split by player',
+    bets:'All Bet Options', bet:'Bet', chance:'Chance', odds_col:'Odds',
+    worth:'Worth?', yes_val:'✅ Yes', no_val:'Skip',
+    winner_note:'⚠️ Always verify odds on Winner before placing',
+    stats:'Team Stats', elo_label:'Strength Rating', wc_form:'WC 2026 Form',
+    no_wc:'No WC matches yet', played:'played', scored:'scored', conceded:'conceded',
+    news:'Latest News', no_news:'No recent news found for these teams.',
+    src:'Sources:', tourn_title:'Tournament Predictor — 5,000 simulations',
+    tourn_winner:'Who Wins?', tourn_scorer:'Top Scorer Race', tourn_simul:'simulations',
+    tourn_note:'⚠️ Top scorer estimated from team xG — player data limited at free tier.',
+    elo_note:'Elo = global strength. Top: Argentina ~2150, Brazil/France ~2090.'
+  }
+};
+
+// ── Team flags ────────────────────────────────────────────────────────────────
+const FLAGS = {
+  'Argentina':'&#x1F1E6;&#x1F1F7;','Brazil':'&#x1F1E7;&#x1F1F7;','France':'&#x1F1EB;&#x1F1F7;',
+  'Germany':'&#x1F1E9;&#x1F1EA;','Spain':'&#x1F1EA;&#x1F1F8;','Portugal':'&#x1F1F5;&#x1F1F9;',
+  'England':'&#x1F3F4;','Netherlands':'&#x1F1F3;&#x1F1F1;','Belgium':'&#x1F1E7;&#x1F1EA;',
+  'Italy':'&#x1F1EE;&#x1F1F9;','Uruguay':'&#x1F1FA;&#x1F1FE;','Colombia':'&#x1F1E8;&#x1F1F4;',
+  'Mexico':'&#x1F1F2;&#x1F1FD;','USA':'&#x1F1FA;&#x1F1F8;','United States':'&#x1F1FA;&#x1F1F8;',
+  'Morocco':'&#x1F1F2;&#x1F1E6;','Japan':'&#x1F1EF;&#x1F1F5;','South Korea':'&#x1F1F0;&#x1F1F7;',
+  'Senegal':'&#x1F1F8;&#x1F1F3;','Australia':'&#x1F1E6;&#x1F1FA;','Croatia':'&#x1F1ED;&#x1F1F7;',
+  'Denmark':'&#x1F1E9;&#x1F1F0;','Switzerland':'&#x1F1E8;&#x1F1ED;','Ecuador':'&#x1F1EA;&#x1F1E8;',
+  'Iran':'&#x1F1EE;&#x1F1F7;','Costa Rica':'&#x1F1E8;&#x1F1F7;','Poland':'&#x1F1F5;&#x1F1F1;',
+  'Serbia':'&#x1F1F7;&#x1F1F8;','Tunisia':'&#x1F1F9;&#x1F1F3;','Canada':'&#x1F1E8;&#x1F1E6;',
+  'Ghana':'&#x1F1EC;&#x1F1ED;','Saudi Arabia':'&#x1F1F8;&#x1F1E6;','Qatar':'&#x1F1F6;&#x1F1E6;',
+  'Cameroon':'&#x1F1E8;&#x1F1F2;','Nigeria':'&#x1F1F3;&#x1F1EC;','Egypt':'&#x1F1EA;&#x1F1EC;',
+  'Chile':'&#x1F1E8;&#x1F1F1;','Paraguay':'&#x1F1F5;&#x1F1FE;','Bolivia':'&#x1F1E7;&#x1F1F4;',
+  'Peru':'&#x1F1F5;&#x1F1EA;','Venezuela':'&#x1F1FB;&#x1F1EA;','Honduras':'&#x1F1ED;&#x1F1F3;',
+  'Jamaica':'&#x1F1EF;&#x1F1F2;','Panama':'&#x1F1F5;&#x1F1E6;','Czech Republic':'&#x1F1E8;&#x1F1FF;',
+  'Slovakia':'&#x1F1F8;&#x1F1F0;','Slovenia':'&#x1F1F8;&#x1F1EE;','Austria':'&#x1F1E6;&#x1F1F9;',
+  'Iraq':'&#x1F1EE;&#x1F1F6;','Kuwait':'&#x1F1F0;&#x1F1FC;','South Africa':'&#x1F1FF;&#x1F1E6;',
+  'Ivory Coast':'&#x1F1E8;&#x1F1EE;','Ukraine':'&#x1F1FA;&#x1F1E6;','Sweden':'&#x1F1F8;&#x1F1EA;',
+  'Norway':'&#x1F1F3;&#x1F1F4;','Scotland':'&#x1F3F4;'
+};
+
+function flag(team) { return FLAGS[team] || '&#x1F3F4;'; }
+
+// ── Language state ─────────────────────────────────────────────────────────
+let lang = 'he';
+function t(k) { return T[lang][k] || T.en[k] || k; }
+
+function toggleLang() {
+  lang = lang === 'he' ? 'en' : 'he';
+  document.getElementById('htmlRoot').lang = lang;
+  document.getElementById('langBtn').textContent = lang === 'he' ? 'EN' : 'עב';
+  document.getElementById('hTitle').textContent = t('title');
+  document.getElementById('hSub').textContent = t('sub');
+  document.getElementById('syncLabel').textContent = t('sync');
+  document.getElementById('predictLabel').textContent = t('predict');
+  document.getElementById('srcLabel').textContent = t('src');
+  document.getElementById('sidebarTitle').textContent = t('matches');
+  document.getElementById('placeholderText').textContent = t('select');
+  // Re-render sidebar
+  const grid = document.getElementById('matchesGrid');
+  if (grid._data) renderMatchList(grid._data);
+  // Re-render analysis if open
+  if (currentFixtureId && window._lastAnalysis) renderAnalysis(window._lastAnalysis);
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
 let currentFixtureId = null;
 
 function pctClass(p) {
@@ -504,27 +648,31 @@ function pctClass(p) {
 }
 
 // ── Sidebar matches ──────────────────────────────────────────────────────────
-async function loadMatches() {
-  const res = await fetch('/api/fixtures');
-  const data = await res.json();
+function renderMatchList(data) {
   const grid = document.getElementById('matchesGrid');
+  grid._data = data;
   if (!data.length) {
-    grid.innerHTML = '<div style="color:#475569;font-size:.8rem;">No fixtures. Click Sync.</div>';
+    grid.innerHTML = `<div style="color:#334155;font-size:.8rem;padding:8px;">${t('no_fixtures')}</div>`;
     return;
   }
   grid.innerHTML = data.map(fx => {
     const ko = new Date(fx.kickoff_utc);
-    const timeStr = ko.toLocaleString('he-IL', {
-      weekday:'short', day:'numeric', month:'short',
-      hour:'2-digit', minute:'2-digit', timeZone:'Asia/Jerusalem'
-    });
+    const timeStr = ko.toLocaleString('he-IL', {weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jerusalem'});
     const safeId = fx.id.replace(/'/g, "\\'");
     return `<div class="match-card" id="card-${fx.id}" onclick="analyse('${safeId}')">
-      <div class="mc-teams">${fx.home_team} vs ${fx.away_team}</div>
-      <div class="mc-meta">${fx.stage || 'Group Stage'}</div>
+      <div class="mc-teams">${flag(fx.home_team)} ${fx.home_team} <span style="color:#334155;font-weight:400;font-size:.75rem">vs</span> ${flag(fx.away_team)} ${fx.away_team}</div>
+      <div class="mc-meta">${fx.stage || t('group')}</div>
       <div class="mc-time">&#x1F550; ${timeStr}</div>
     </div>`;
   }).join('');
+}
+
+async function loadMatches() {
+  const grid = document.getElementById('matchesGrid');
+  grid.innerHTML = `<div style="color:#334155;font-size:.8rem;padding:8px;">${t('loading')}</div>`;
+  const res = await fetch('/api/fixtures');
+  const data = await res.json();
+  renderMatchList(data);
 }
 
 // ── Main analysis ─────────────────────────────────────────────────────────────
@@ -536,10 +684,8 @@ async function analyse(fxId) {
 
   document.getElementById('placeholder').style.display = 'none';
   document.getElementById('analysis').style.display = 'block';
-  document.getElementById('emailBtn').style.display = 'none';
-  ['matchHeader','pickCard','probsSection','scoresSection','betsSection','statsSection','newsSection']
-    .forEach(id => document.getElementById(id).innerHTML =
-      id === 'matchHeader' ? '<div style="color:#475569;padding:20px 0;">Loading...</div>' : '');
+  ['matchHeader','pickCard','probsSection','scoresSection','scorersSection','betsSection','statsSection','newsSection']
+    .forEach(id => { const el = document.getElementById(id); if(el) el.innerHTML = id==='matchHeader' ? `<div style="color:#334155;padding:20px 0;">${t('loading')}</div>` : ''; });
 
   const res = await fetch('/api/analyse/' + encodeURIComponent(fxId));
   const d = await res.json();
@@ -547,208 +693,243 @@ async function analyse(fxId) {
     document.getElementById('matchHeader').innerHTML = `<div style="color:#f87171">${d.error}</div>`;
     return;
   }
+  window._lastAnalysis = d;
+  renderAnalysis(d);
+}
 
-  // Match header
+function renderAnalysis(d) {
+  // ── Match header ──────────────────────────────────────────────────────────
   const ko = new Date(d.kickoff);
-  const koStr = ko.toLocaleString('he-IL', {weekday:'long', day:'numeric', month:'long',
-    hour:'2-digit', minute:'2-digit', timeZone:'Asia/Jerusalem'});
+  const koStr = ko.toLocaleString('he-IL', {weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jerusalem'});
   document.getElementById('matchHeader').innerHTML = `
     <div class="match-header">
-      <div class="mh-stage">&#x1F3DF; ${d.stage || 'Group Stage'}</div>
-      <div class="mh-teams">${d.home} <span style="color:#334155">vs</span> ${d.away}</div>
+      <div class="mh-stage">&#x1F3DF; ${d.stage || t('group')}</div>
+      <div class="mh-teams">
+        <span style="font-size:1.8rem;vertical-align:middle;margin-right:8px;">${flag(d.home)}</span>${d.home}
+        <span style="color:#1e2d3d;margin:0 10px;font-size:1.2rem;font-weight:400">vs</span>
+        ${d.away}<span style="font-size:1.8rem;vertical-align:middle;margin-left:8px;">${flag(d.away)}</span>
+      </div>
       <div class="mh-meta">&#x1F550; ${koStr}${d.venue ? ' &nbsp;&#x1F4CD; ' + d.venue : ''}</div>
     </div>`;
 
-  // THE PICK
+  // ── Best Bet ──────────────────────────────────────────────────────────────
   if (d.recommended.length) {
     const top = d.recommended[0];
-    const confIcon = {'high':'&#x1F7E2;','medium':'&#x1F7E1;','low':'&#x1F534;'}[top.confidence] || '';
+    const confColor = {'high':'#4ade80','medium':'#fbbf24','low':'#f87171'}[top.confidence] || '#94a3b8';
+    const confLabel = t(top.confidence);
     let pickHtml = `
       <div class="pick-card">
-        <div class="pick-label">&#x2B50; Best Bet</div>
+        <div class="pick-label">&#x2B50; ${t('best_bet')}</div>
         <div class="pick-row">
           <div class="pick-info">
             <div class="pick-bet">${top.label}</div>
             <div class="pick-odds">${top.price}</div>
           </div>
+          <div style="text-align:center;padding:8px 12px;background:#0c1828;border-radius:10px;border:1px solid #1e3350;flex-shrink:0;">
+            <div style="font-size:.6rem;color:#475569;text-transform:uppercase;letter-spacing:.8px;">${t('confidence')}</div>
+            <div style="font-size:1rem;font-weight:900;color:${confColor};margin-top:3px;">${confLabel}</div>
+          </div>
         </div>
         <div class="pick-why">
-          ${confIcon} Our model gives this <strong>${top.model_pct}%</strong> chance.
-          This price implies only <strong>${Math.round(100/top.price)}%</strong> — that's a
-          <strong>+${top.edge_pct}% edge</strong>. Confidence: <strong>${top.confidence}</strong>.
+          ${t('model_says')} <strong>${top.model_pct}%</strong> &mdash;
+          ${t('bookmaker_says')} <strong>${Math.round(100/top.price)}%</strong> &mdash;
+          ${t('edge')}: <strong style="color:#4ade80">+${top.edge_pct}%</strong>
         </div>
       </div>`;
     if (d.recommended.length > 1) {
-      const second = d.recommended[1];
+      const s2 = d.recommended[1];
       pickHtml += `
-        <div class="section" style="margin-bottom:12px;">
-          <div class="section-title">Also worth considering</div>
-          <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div>
-              <div style="font-weight:700;font-size:.95rem;">${second.label}</div>
-              <div style="font-size:.75rem;color:#64748b;margin-top:3px;">
-                Model: ${second.model_pct}% &nbsp;|&nbsp; Edge: +${second.edge_pct}%
-              </div>
+        <div class="section" style="margin-bottom:12px;padding:14px 16px;">
+          <div class="section-title">&#x1F4A1; ${t('also')}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div style="flex:1">
+              <div style="font-weight:800;font-size:.95rem;">${s2.label}</div>
+              <div style="font-size:.72rem;color:#475569;margin-top:4px;">${t('model_says')} ${s2.model_pct}% &bull; ${t('edge')} +${s2.edge_pct}%</div>
             </div>
-            <div style="font-size:1.5rem;font-weight:900;color:#e2e8f0;">${second.price}</div>
+            <div style="font-size:1.6rem;font-weight:900;color:#e2e8f0;flex-shrink:0;">${s2.price}</div>
           </div>
         </div>`;
     }
     if (d.combo) {
       pickHtml += `
         <div class="combo-card">
-          <div class="combo-label">&#x1F517; Combo Bet (higher risk, higher reward)</div>
-          <div style="font-size:.85rem;color:#d97706;margin-bottom:6px;">${d.combo.label}</div>
+          <div class="combo-label">&#x1F517; ${t('combo')}</div>
+          <div style="font-size:.82rem;color:#d97706;margin-bottom:6px;">${d.combo.label}</div>
           <div class="combo-odds">${d.combo.price}</div>
-          <div class="combo-note">Combine both bets for this combined odds. Only if confident in both.</div>
+          <div class="combo-note">${t('combo_note')}</div>
         </div>`;
     }
     document.getElementById('pickCard').innerHTML = pickHtml;
-    document.getElementById('emailBtn').style.display = 'block';
   } else {
     document.getElementById('pickCard').innerHTML = `
       <div class="pick-skip">
-        <div style="font-size:.85rem;margin-bottom:4px;"><strong style="color:#f87171">&#x26D4; No strong bet found for this match</strong></div>
-        <div style="font-size:.8rem;">The bookmaker prices are fair — no clear edge. Best guess if you want to bet: <strong style="color:#e2e8f0">${d.winner_guess}</strong></div>
+        <div style="font-size:.85rem;margin-bottom:6px;">
+          <strong style="color:#f87171">&#x26D4; ${t('no_bet')}</strong>
+        </div>
+        <div style="font-size:.8rem;">${t('best_guess')}: <strong style="color:#e2e8f0">${d.winner_guess}</strong></div>
       </div>`;
-    document.getElementById('emailBtn').style.display = 'block';
   }
 
-  // Probabilities
-  const probs = [
-    {label: d.home + ' wins', pct: d.p_home},
-    {label: 'Draw',            pct: d.p_draw},
-    {label: d.away + ' wins',  pct: d.p_away},
-    {label: 'Over 2.5 goals',  pct: d.p_over},
-    {label: 'Both score',      pct: d.p_btts},
-  ];
+  // ── Probabilities (bar comparison) ────────────────────────────────────────
   document.getElementById('probsSection').innerHTML = `
     <div class="section">
-      <div class="section-title">&#x1F4CA; Match Probabilities</div>
-      <div class="probs-grid">
-        ${probs.map(p => `
-          <div class="prob-cell">
-            <div class="pc-label">${p.label}</div>
-            <div class="pc-pct ${pctClass(p.pct)}">${p.pct}%</div>
-            <div class="pc-bar ${pctClass(p.pct)}" style="width:${Math.min(p.pct,100)}%"></div>
-          </div>`).join('')}
+      <div class="section-title">&#x1F4CA; ${t('probs')}</div>
+      <div class="prob-bar-section">
+        <div class="prob-bar-row">
+          <div class="pbr-label">${flag(d.home)} ${d.home}</div>
+          <div class="pbr-track"><div class="pbr-fill pbr-fill-h" style="width:${d.p_home}%">${d.p_home > 15 ? d.p_home+'%' : ''}</div></div>
+          <div class="pbr-pct pbr-pct-h">${d.p_home}%</div>
+        </div>
+        <div class="prob-bar-row">
+          <div class="pbr-label">&#x1F91D; ${t('draw')}</div>
+          <div class="pbr-track"><div class="pbr-fill pbr-fill-d" style="width:${d.p_draw}%">${d.p_draw > 15 ? d.p_draw+'%' : ''}</div></div>
+          <div class="pbr-pct pbr-pct-d">${d.p_draw}%</div>
+        </div>
+        <div class="prob-bar-row">
+          <div class="pbr-label">${flag(d.away)} ${d.away}</div>
+          <div class="pbr-track"><div class="pbr-fill pbr-fill-a" style="width:${d.p_away}%">${d.p_away > 15 ? d.p_away+'%' : ''}</div></div>
+          <div class="pbr-pct pbr-pct-a">${d.p_away}%</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:4px;">
+        <div class="prob-cell" style="flex:1;min-width:120px;">
+          <div class="pc-label">${t('over')}</div>
+          <div class="pc-pct ${pctClass(d.p_over)}">${d.p_over}%</div>
+        </div>
+        <div class="prob-cell" style="flex:1;min-width:120px;">
+          <div class="pc-label">${t('btts')}</div>
+          <div class="pc-pct ${pctClass(d.p_btts)}">${d.p_btts}%</div>
+        </div>
       </div>
     </div>`;
 
-  // Score predictions
+  // ── Exact scores ──────────────────────────────────────────────────────────
   if (d.predicted_scores && d.predicted_scores.length) {
-    const scores = d.predicted_scores;
-    const xgH = scores[0]?.xg_home || '?';
-    const xgA = scores[0]?.xg_away || '?';
+    const sc = d.predicted_scores;
+    const xgH = sc[0]?.xg_home || '?', xgA = sc[0]?.xg_away || '?';
     document.getElementById('scoresSection').innerHTML = `
       <div class="section">
-        <div class="section-title">&#x1F3AF; Most Likely Exact Scores</div>
+        <div class="section-title">&#x1F3AF; ${t('scores')}</div>
         <div class="scores-row">
-          ${scores.map((s,i) => `
+          ${sc.map((s,i) => `
             <div class="score-pill ${i===0?'sp-top':''}">
               <div class="sp-score">${s.score}</div>
               <div class="sp-pct">${s.probability}%</div>
             </div>`).join('')}
         </div>
-        <div class="xg-line">
-          <span>Expected goals:</span>
+        <div class="xg-line" style="margin-top:10px;">
+          <span>&#x26BD; ${t('xg')}:</span>
           <span><span class="xg-team">${d.home}</span> <span class="xg-val">${xgH}</span></span>
-          <span>vs</span>
+          <span style="color:#1e2d3d">vs</span>
           <span><span class="xg-team">${d.away}</span> <span class="xg-val">${xgA}</span></span>
         </div>
-        <div style="font-size:.65rem;color:#1e2d3d;margin-top:6px;">
-          &#x2139; In football, any exact score has ~8–16% probability — these are the HIGHEST likelihood ones.
-        </div>
+        <div style="font-size:.63rem;color:#1a2535;margin-top:6px;">&#x2139; ${t('score_note')}</div>
       </div>`;
   }
 
-  // All bets table — clear language
-  const verdicts = {
-    'true':  '<span class="verdict-yes">&#x2705; Worth betting</span>',
-    'false': '<span class="verdict-no">Skip</span>',
-  };
+  // ── Goal scorers ──────────────────────────────────────────────────────────
+  const hsc = d.home_scorers || [], asc = d.away_scorers || [];
+  if (hsc.length || asc.length) {
+    const numLabels = ['pc-num-1','pc-num-2','pc-num-3'];
+    const playerList = (players, teamName) => players.map((p,i) => `
+      <div class="player-card">
+        <div class="pc-num ${numLabels[i]||''}">${i+1}</div>
+        <div class="pc-name">${p}</div>
+      </div>`).join('');
+    document.getElementById('scorersSection').innerHTML = `
+      <div class="section">
+        <div class="section-title">&#x26BD; ${t('scorers')}</div>
+        <div class="scorers-grid">
+          <div class="scorer-team-block">
+            <div class="stb-team"><span class="stb-flag">${flag(d.home)}</span>${d.home}</div>
+            ${playerList(hsc, d.home)}
+          </div>
+          <div class="scorer-team-block">
+            <div class="stb-team"><span class="stb-flag">${flag(d.away)}</span>${d.away}</div>
+            ${playerList(asc, d.away)}
+          </div>
+        </div>
+        <div style="font-size:.63rem;color:#1a2535;margin-top:8px;">&#x2139; ${t('scorers_note')}</div>
+      </div>`;
+  }
+
+  // ── All bets ──────────────────────────────────────────────────────────────
   document.getElementById('betsSection').innerHTML = `
     <div class="section">
-      <div class="section-title">&#x1F4CB; All Bet Options &mdash; <span style="color:#475569;text-transform:none;letter-spacing:0;font-weight:400">compare with Winner before placing</span></div>
+      <div class="section-title">&#x1F4CB; ${t('bets')}</div>
       <table class="bets-table">
         <thead><tr>
-          <th>Bet</th><th>Chance</th><th>Price</th><th>Worth it?</th>
+          <th>${t('bet')}</th><th>${t('chance')}</th><th>${t('odds_col')}</th><th>${t('worth')}</th>
         </tr></thead>
         <tbody>
           ${d.all_markets.map(m => `
             <tr class="${m.has_edge ? 'good-bet' : ''}">
-              <td>${m.label}${m.has_edge ? '<span class="good-tag">EDGE</span>' : ''}</td>
+              <td>${m.label}${m.has_edge ? '<span class="good-tag">&#x26A1;</span>' : ''}</td>
               <td>${m.model_pct}%</td>
-              <td class="bet-price">${m.price ? '@' + m.price : '&mdash;'}</td>
-              <td>${verdicts[String(m.has_edge)]}</td>
+              <td class="bet-price">${m.price ? m.price : '&mdash;'}</td>
+              <td>${m.has_edge ? `<span class="verdict-yes">${t('yes_val')}</span>` : `<span class="verdict-no">${t('no_val')}</span>`}</td>
             </tr>`).join('')}
         </tbody>
       </table>
-      <div style="font-size:.7rem;color:#475569;margin-top:10px;">
-        &#x26A0; <b>Price</b> = best European bookmaker price found. Winner.co.il may differ slightly. Always verify before placing.
+      <div style="font-size:.68rem;color:#334155;margin-top:10px;padding:8px 10px;background:#080f1a;border-radius:8px;border:1px solid #0d1825;">
+        ${t('winner_note')}
       </div>
     </div>`;
 
-  // Stats
+  // ── Stats ─────────────────────────────────────────────────────────────────
   function formDots(form) {
-    if (!form || !form.form) return '<div style="color:#475569;font-size:.75rem;">No WC matches played yet</div>';
-    const dots = form.form.split(' ').map(r =>
-      `<div class="fd fd-${r}">${r}</div>`).join('');
-    const log = (form.matches || []).map(m =>
-      `<div class="ml-row">
-        <span style="color:#475569;font-size:.65rem;">${m.date}</span>
+    if (!form || !form.form || form.form === 'No WC results yet' || form.form === 'unavailable')
+      return `<div style="color:#334155;font-size:.72rem;">${t('no_wc')}</div>`;
+    const dots = form.form.split(' ').map(r => `<div class="fd fd-${r}">${r}</div>`).join('');
+    const log = (form.matches||[]).map(m => `
+      <div class="ml-row">
+        <span style="color:#334155;font-size:.62rem;">${m.date}</span>
         <span class="ml-opp">vs ${m.opponent}</span>
         <span class="ml-score ms-${m.result}">${m.score_str}</span>
-       </div>`).join('');
+      </div>`).join('');
     return `
       <div class="form-dots">${dots}</div>
-      <div class="form-stats">${form.played} played &middot; ${form.wins}W ${form.draws}D ${form.losses}L &middot; ${form.gf} scored / ${form.ga} conceded</div>
+      <div class="form-stats">${form.played} ${t('played')} &middot; ${form.wins}W ${form.draws}D ${form.losses}L &middot; ${form.gf} ${t('scored')} / ${form.ga} ${t('conceded')}</div>
       <div class="match-log">${log}</div>`;
   }
 
   document.getElementById('statsSection').innerHTML = `
     <div class="section">
-      <div class="section-title">&#x1F4C8; Team Stats</div>
+      <div class="section-title">&#x1F4C8; ${t('stats')}</div>
       <div class="team-cols">
         <div class="team-box">
-          <div class="tb-name">${d.home}</div>
-          <div class="elo-badge"><span class="elo-num">${d.elo_home}</span><span class="elo-label">Elo</span></div>
-          <div style="font-size:.62rem;font-weight:700;color:#334155;margin-bottom:6px;text-transform:uppercase;letter-spacing:.8px;">WC 2026 form</div>
+          <div class="tb-name">${flag(d.home)} ${d.home}</div>
+          <div class="elo-badge"><span class="elo-num">${d.elo_home}</span><span class="elo-label">${t('elo_label')}</span></div>
+          <div style="font-size:.6rem;font-weight:800;color:#1e2d3d;margin-bottom:6px;text-transform:uppercase;letter-spacing:.8px;">${t('wc_form')}</div>
           ${formDots(d.form_home)}
         </div>
         <div class="team-box">
-          <div class="tb-name">${d.away}</div>
-          <div class="elo-badge"><span class="elo-num">${d.elo_away}</span><span class="elo-label">Elo</span></div>
-          <div style="font-size:.62rem;font-weight:700;color:#334155;margin-bottom:6px;text-transform:uppercase;letter-spacing:.8px;">WC 2026 form</div>
+          <div class="tb-name">${flag(d.away)} ${d.away}</div>
+          <div class="elo-badge"><span class="elo-num">${d.elo_away}</span><span class="elo-label">${t('elo_label')}</span></div>
+          <div style="font-size:.6rem;font-weight:800;color:#1e2d3d;margin-bottom:6px;text-transform:uppercase;letter-spacing:.8px;">${t('wc_form')}</div>
           ${formDots(d.form_away)}
         </div>
       </div>
-      <div style="font-size:.68rem;color:#334155;margin-top:10px;">
-        &#x2139; Elo = global football strength, updated after each World Cup match. Top teams: Argentina ~2090, France ~2050, Brazil ~2000.
-      </div>
+      <div style="font-size:.65rem;color:#1a2535;margin-top:8px;">&#x2139; ${t('elo_note')}</div>
     </div>`;
 
-  // News
-  if (d.news && d.news.length) {
-    document.getElementById('newsSection').innerHTML = `
-      <div class="section">
-        <div class="section-title">&#x1F4F0; Latest News</div>
-        <div class="news-list">
-          ${d.news.map(n => `
-            <div class="news-card">
-              <div class="nc-title"><a href="${n.url}" target="_blank">${n.title}</a></div>
-              <div class="nc-meta">${n.source} &middot; ${n.published}</div>
-              ${n.summary ? `<div class="nc-summary">${n.summary}</div>` : ''}
-            </div>`).join('')}
-        </div>
-      </div>`;
-  } else {
-    document.getElementById('newsSection').innerHTML = `
-      <div class="section">
-        <div class="section-title">&#x1F4F0; Latest News</div>
-        <div style="color:#475569;font-size:.8rem;">No recent news found for these teams.</div>
-      </div>`;
-  }
+  // ── News ──────────────────────────────────────────────────────────────────
+  document.getElementById('newsSection').innerHTML = d.news && d.news.length ? `
+    <div class="section">
+      <div class="section-title">&#x1F4F0; ${t('news')}</div>
+      <div class="news-list">
+        ${d.news.map(n => `
+          <div class="news-card">
+            <div class="nc-title"><a href="${n.url}" target="_blank" rel="noopener">${n.title}</a></div>
+            <div class="nc-meta">${n.source} &middot; ${n.published}</div>
+            ${n.summary ? `<div class="nc-summary">${n.summary}</div>` : ''}
+          </div>`).join('')}
+      </div>
+    </div>` : `
+    <div class="section">
+      <div class="section-title">&#x1F4F0; ${t('news')}</div>
+      <div style="color:#334155;font-size:.8rem;">${t('no_news')}</div>
+    </div>`;
 }
 
 // ── Sync ─────────────────────────────────────────────────────────────────────
@@ -772,31 +953,21 @@ async function syncData() {
   }, 2000);
 }
 
-// ── Email ─────────────────────────────────────────────────────────────────────
-async function sendEmail() {
-  if (!currentFixtureId) return;
-  const btn = document.getElementById('emailBtn');
-  btn.textContent = 'Sending...';
-  const res = await fetch('/api/send-email/' + encodeURIComponent(currentFixtureId), {method:'POST'});
-  const d = await res.json();
-  btn.textContent = '&#x1F4E7; Send full analysis to my email';
-  showToast(d.ok ? '&#x2705; Email sent!' : '&#x274C; ' + d.error);
-}
-
 // ── Tournament ────────────────────────────────────────────────────────────────
 async function openTournament() {
   document.getElementById('tournModal').classList.add('open');
-  document.getElementById('tournContent').innerHTML = '<div style="color:#64748b;padding:20px 0;">Running 5,000 simulations...</div>';
+  document.getElementById('tournModalTitle').textContent = t('tourn_title');
+  document.getElementById('tournContent').innerHTML = `<div style="color:#475569;padding:20px 0;">${t('loading')}</div>`;
   const res = await fetch('/api/tournament');
   const d = await res.json();
   const winners = d.top_winners || [];
   const maxPct = winners[0]?.pct || 1;
-  const wHtml = winners.map((t, i) => `
+  const wHtml = winners.map((w, i) => `
     <div class="tourn-row">
       <div class="tr-rank">${i+1}</div>
-      <div class="tr-team">${t.team}</div>
-      <div class="tr-bar-bg"><div class="tr-bar" style="width:${t.pct/maxPct*100}%"></div></div>
-      <div class="tr-pct">${t.pct}%</div>
+      <div class="tr-team">${flag(w.team)} ${w.team}</div>
+      <div class="tr-bar-bg"><div class="tr-bar" style="width:${w.pct/maxPct*100}%"></div></div>
+      <div class="tr-pct">${w.pct}%</div>
     </div>`).join('');
 
   const scorers = d.top_scorer_picks || [];
@@ -805,22 +976,20 @@ async function openTournament() {
       <div class="sr-num">${['&#x1F947;','&#x1F948;','&#x1F949;'][i] || (i+1)}</div>
       <div class="sr-info">
         <div class="sr-player">${p.player}</div>
-        <div class="sr-team">${p.team}</div>
+        <div class="sr-team">${flag(p.team)} ${p.team}</div>
       </div>
-      <div class="sr-xg">&#x26BD; ${p.xg} expected goals</div>
+      <div class="sr-xg">&#x26BD; ${p.xg} xG</div>
     </div>`).join('');
 
   document.getElementById('tournContent').innerHTML = `
-    <div style="font-size:.75rem;color:#64748b;margin-bottom:16px;">
-      Based on ${d.simulations?.toLocaleString()} simulated tournaments using current Elo ratings.
+    <div style="font-size:.7rem;color:#334155;margin-bottom:14px;">
+      ${d.simulations?.toLocaleString()} ${t('tourn_simul')}
     </div>
-    <div style="font-weight:800;font-size:.8rem;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Who Wins the World Cup?</div>
+    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:10px;">${t('tourn_winner')}</div>
     ${wHtml}
-    <div style="font-weight:800;font-size:.8rem;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin:20px 0 10px;">Top Scorer Race</div>
+    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin:18px 0 10px;">${t('tourn_scorer')}</div>
     ${sHtml}
-    <div style="font-size:.68rem;color:#334155;margin-top:16px;">
-      &#x26A0; Top scorer is estimated from team xG allocation — player data is limited at free tier.
-    </div>`;
+    <div style="font-size:.63rem;color:#1a2535;margin-top:12px;">&#x26A0; ${t('tourn_note')}</div>`;
 }
 
 function closeTournament() {

@@ -1,9 +1,7 @@
-name: Pre-match digest
+name: Pre-match digest (disabled)
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"   # every 15 minutes
-  workflow_dispatch:
+  workflow_dispatch:   # manual only — automated email disabled
 
 jobs:
   fire:
