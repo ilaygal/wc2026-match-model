@@ -19,8 +19,8 @@ def expected_goals(rating_home: float, rating_away: float, home_advantage: float
     Elo diff of 200 ≈ 60/40 strength → ~0.3 goal swing per team.
     """
     diff = (rating_home + home_advantage - rating_away) / 400.0   # normalised
-    avg_goals_each = 1.30   # WC baseline (tight matches)
-    swing = diff * 0.40     # stronger team scores more, weaker less
+    avg_goals_each = 1.50   # WC baseline (~3 goals/match avg)
+    swing = diff * 0.60     # stronger team scores more, weaker less
     xg_home = max(0.20, avg_goals_each + swing)
     xg_away = max(0.20, avg_goals_each - swing)
     return xg_home, xg_away
