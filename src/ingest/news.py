@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import feedparser
+import requests as _requests
 
 FEEDS = [
     ("BBC Sport Football", "https://feeds.bbci.co.uk/sport/football/rss.xml"),
@@ -38,7 +39,11 @@ def fetch_team_news(home: str, away: str, max_items: int = 8) -> list[dict[str, 
 
     for source_name, url in FEEDS:
         try:
-            feed = feedparser.parse(url)
+            resp = _requests.get(
+                url, timeout=5,
+                headers={"User-Agent": "Mozilla/5.0 (compatible; WC2026Bot/1.0)"}
+            )
+            feed = feedparser.parse(resp.content)
             for entry in feed.entries:
                 # Check freshness
                 pub = entry.get("published_parsed") or entry.get("updated_parsed")

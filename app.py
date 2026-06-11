@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -112,14 +113,25 @@ def _analyse(fx_id: str) -> dict:
         # Score prediction
         predicted_scores = top_scores(elo_home, elo_away, home_advantage=0.0, n=5)
 
-        # WC form
-        home_form = fetch_team_wc_stats(home)
-        away_form = fetch_team_wc_stats(away)
+    # Fetch form + news in parallel OUTSIDE the DB connection (avoids timeout holding lock)
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        fut_hf   = ex.submit(fetch_team_wc_stats, home)
+        fut_af   = ex.submit(fetch_team_wc_stats, away)
+        fut_news = ex.submit(fetch_team_news, home, away, 6)
+        try:
+            home_form = fut_hf.result(timeout=12)
+        except Exception:
+            home_form = {"played": 0, "form": "unavailable", "matches": []}
+        try:
+            away_form = fut_af.result(timeout=12)
+        except Exception:
+            away_form = {"played": 0, "form": "unavailable", "matches": []}
+        try:
+            news = fut_news.result(timeout=12)
+        except Exception:
+            news = []
 
-        # News
-        news = fetch_team_news(home, away, max_items=6)
-
-        return {
+    return {
             "fixture_id": fx_id,
             "home": home,
             "away": away,
@@ -672,11 +684,21 @@ async function analyse(fxId) {
 async function syncData() {
   document.getElementById('syncSpinner').style.display = 'inline-block';
   document.getElementById('syncStatus').textContent = '...';
-  const res = await fetch('/api/sync', {method:'POST'});
-  const d = await res.json();
-  document.getElementById('syncSpinner').style.display = 'none';
-  document.getElementById('syncStatus').textContent = d.ok ? 'Done' : 'Error';
-  loadMatches();
+  document.getElementById('syncStatus').textContent = 'Syncing…';
+  await fetch('/api/sync', {method:'POST'});
+  // Poll until background thread finishes
+  let attempts = 0;
+  const poll = setInterval(async () => {
+    attempts++;
+    const st = await fetch('/api/sync-status').then(r => r.json());
+    if (!st.running) {
+      clearInterval(poll);
+      document.getElementById('syncSpinner').style.display = 'none';
+      document.getElementById('syncStatus').textContent = st.message || 'Done';
+      loadMatches();
+    }
+    if (attempts > 60) { clearInterval(poll); document.getElementById('syncSpinner').style.display = 'none'; }
+  }, 2000);
 }
 
 // ── Email ─────────────────────────────────────────────────────────────────────
@@ -764,12 +786,32 @@ def api_analyse(fixture_id):
     return jsonify(_analyse(fixture_id))
 
 
+_sync_status = {"running": False, "message": "Not synced yet"}
+
+def _run_sync():
+    _sync_status["running"] = True
+    try:
+        with store.connect() as conn:
+            elo_mod.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
+            n_fx = ingest_fixtures.sync(conn)
+            n_odds = ingest_odds.sync(conn)
+        _sync_status["message"] = f"Done — {n_fx} fixtures, {n_odds} odds rows"
+    except Exception as e:
+        _sync_status["message"] = f"Error: {e}"
+    finally:
+        _sync_status["running"] = False
+
 @app.route("/api/sync", methods=["POST"])
 def api_sync():
-    with store.connect() as conn:
-        n_fx = ingest_fixtures.sync(conn)
-        n_odds = ingest_odds.sync(conn)
-    return jsonify({"message": f"Done — {n_fx} fixtures, {n_odds} odds rows updated", "ok": True})
+    if _sync_status["running"]:
+        return jsonify({"message": "Sync already running…", "ok": True})
+    t = threading.Thread(target=_run_sync, daemon=True)
+    t.start()
+    return jsonify({"message": "Sync started", "ok": True})
+
+@app.route("/api/sync-status")
+def api_sync_status():
+    return jsonify(_sync_status)
 
 
 @app.route("/api/tournament")
