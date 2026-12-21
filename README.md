@@ -1,42 +1,68 @@
-# wc2026-betting
+# World Cup 2026 Match Prediction Model
 
-Decision-support tool for FIFA World Cup 2026 betting. Emails a pre-match report per fixture: model probabilities, value bets vs. bookmaker odds, news flags, suggested unit stake.
+A Python pipeline that estimates match-outcome probabilities for FIFA World Cup 2026 fixtures and compares them with bookmaker prices.
 
-**Not a profit guarantee.** Bankroll discipline matters more than model quality.
+For each upcoming match it:
 
-## Phase status
+1. **Ingests data from APIs**: fixtures, bookmaker odds, recent team form and news.
+2. **Rates teams with Elo**, updated after every result.
+3. **Converts odds to implied probabilities**, correcting for the bookmaker margin (overround).
+4. **Blends the two signals** (Elo and market consensus) into a final probability per market: match result (1X2) and over/under 2.5 goals.
+5. **Flags mispriced odds**, where the model's probability times the decimal odds clears a configurable edge threshold.
+6. **Renders a pre-match report** and emails it before kick-off.
 
-- [x] **Phase 1 (group stage MVP)** — fixtures + odds ingest, Elo+market model, Gmail digest, manual Sheet logging.
-- [ ] Phase 2 — Poisson layer, news RSS, LLM commentary, IMAP reply parser.
-- [ ] Phase 3 — Monte Carlo outrights, post-match auto-grading, ROI dashboard.
+The tool is decision support only. It does not place bets.
 
-## Quickstart (local dry run)
+## How it works
+
+| Stage | Module | What it does |
+|---|---|---|
+| Ingest | `src/ingest/` | Fixtures and results (football-data.org), odds (The Odds API), form, news RSS |
+| Features | `src/features/elo.py` | Elo ratings with configurable K-factor and home advantage |
+| Model | `src/model/blend.py` | Margin-corrected implied probabilities, weighted blend with Elo |
+| Value | `src/value.py` | Edge = p_model × odds − 1, with minimum edge and minimum probability filters |
+| Delivery | `src/delivery/` | Jinja2 report, Gmail delivery |
+| Schedule | `.github/workflows/` | GitHub Actions job (currently manual trigger) |
+
+All weights and thresholds live in `config.yml`.
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+pytest
+```
+
+Tests cover the Elo maths, the probability blend, the value filter, and a sanity check on a real fixture (Argentina vs France).
+
+## Run locally
 
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # PowerShell
 pip install -r requirements.txt
-cp .env.example .env             # fill in API keys, Gmail app password
+cp .env.example .env             # add your own API keys
 python -m src.pipeline --dry-run --fixture-id sample
 ```
 
-Sample report writes to `data/sample_report.md`. Open it; if it reads well, run without `--dry-run` to email yourself.
+The dry run writes a sample report to `data/sample_report.md` without sending email.
 
 ## Environment variables
 
-| Var | Source |
+| Variable | Source |
 |---|---|
-| `FOOTBALL_DATA_API_KEY` | https://www.football-data.org/client/register (free) |
-| `ODDS_API_KEY` | https://the-odds-api.com (500 req/mo free) |
-| `GMAIL_USER` | your Gmail address |
-| `GMAIL_APP_PASSWORD` | https://myaccount.google.com/apppasswords (needs 2FA) |
-| `REPORT_TO_EMAIL` | where digests go (usually same as GMAIL_USER) |
-| `ANTHROPIC_API_KEY` | Phase 2+ only |
+| `FOOTBALL_DATA_API_KEY` | https://www.football-data.org (free tier) |
+| `ODDS_API_KEY` | https://the-odds-api.com (free tier) |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `REPORT_TO_EMAIL` | Gmail app password, for report delivery |
 
-## Scheduling
+## Roadmap
 
-GitHub Actions cron in `.github/workflows/`. The `pre_match_digest.yml` workflow runs every 15 min and only fires when a fixture is exactly 3h or 30min away (Europe/Jerusalem clock).
+- [x] Phase 1: fixtures and odds ingest, Elo and market blend, emailed report
+- [ ] Phase 2: Poisson goal model, news signals
+- [ ] Phase 3: Monte Carlo tournament simulation, automatic grading of past predictions, ROI dashboard
 
-## Layout
+## Stack
 
-See `docs/plan.md` (mirrored from the originating spec).
+Python · requests · PyYAML · Jinja2 · pytest · GitHub Actions
+
+Built through AI-assisted development (Claude Code).
