@@ -31,3 +31,42 @@ markets:
   # btts — no bookmaker data from free tier; model shows Elo estimate only
 
 timezone: Asia/Jerusalem
+
+# Backtest of the finished tournament. These rules were fixed before any model
+# result was computed; see notebooks/backtest.ipynb.
+backtest:
+  data_dir: data/backtest
+  first_day: 2026-06-11
+  last_day: 2026-07-19
+  sources:
+    odds_workbook: https://www.football-data.co.uk/WorldCup2026.xlsx
+    international_results: https://raw.githubusercontent.com/martj42/international_results/master/results.csv
+    espn_scoreboard: https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard
+    espn_odds: https://sports.core.api.espn.com/v2/sports/soccer/leagues/fifa.world/events/{event_id}/competitions/{event_id}/odds
+  baseline_tournaments: [2014, 2018, 2022]   # naive forecast = outcome rates here
+  totals_line: 2.5
+  unrated_team_elo: 1500      # what the pipeline uses for a team with no rating
+  hours_until_result_known: 3 # a result feeds the ratings only after this long
+  calibration_edges: [0.0, 0.15, 0.30, 0.45, 0.60, 0.75, 1.0]
+  bootstrap:
+    resamples: 10000
+    seed: 2026
+  # Sensitivity check only: ratings rebuilt from every international up to the
+  # day before the tournament, with the K-factors published by eloratings.net.
+  history_elo:
+    start_rating: 1500
+    home_advantage: 100
+    k_by_tournament:
+      FIFA World Cup: 60
+      UEFA Euro: 50
+      Copa América: 50
+      African Cup of Nations: 50
+      AFC Asian Cup: 50
+      Gold Cup: 50
+      Oceania Nations Cup: 50
+      FIFA World Cup qualification: 40
+      UEFA Euro qualification: 40
+      UEFA Nations League: 40
+      CONCACAF Nations League: 40
+      Friendly: 20
+    k_other: 30
