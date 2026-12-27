@@ -14,10 +14,13 @@ Reference formulas (eloratings.net):
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ..teams import canonical
 from . import store
+
+RESULT_KNOWN_AFTER = timedelta(hours=3)  # from kick-off, leaves room for a shootout
 
 
 def expected_score(rating_home: float, rating_away: float, home_advantage: float = 0.0) -> float:
@@ -89,19 +92,31 @@ def seed_from_file(conn, path: Path) -> int:
     return loaded
 
 
-ALIASES: dict[str, str] = {
-    "United States": "USA",
-    "Czechia": "Czech Republic",
-    "Türkiye": "Turkiye",
-    "South Korea": "Korea Republic",
-    "Bosnia-Herzegovina": "Bosnia and Herzegovina",
-    "Korea Republic": "South Korea",
-    "IR Iran": "Iran",
-    "England": "England",
-}
-
-
 def get_or_default(conn, team: str, default: float = 1500.0) -> float:
-    canonical = ALIASES.get(team, team)
-    rating = store.get_elo(conn, canonical) or store.get_elo(conn, team)
+    rating = store.get_elo(conn, canonical(team))
     return rating if rating is not None else default
+
+
+def _utc(iso: str) -> datetime:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
+def refresh_ratings(conn, cfg: dict, before: str | None = None) -> None:
+    """Rebuild every rating: starting values, then all finished matches in order.
+
+    Starting from scratch each time means a result can never be counted twice.
+    `before` is a kick-off time; only results known by then are used, so a match
+    is never rated with its own score.
+    """
+    store.clear_elo(conn)
+    seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
+    now = datetime.now(timezone.utc).isoformat()
+    for fx in store.finished_fixtures(conn):
+        if before is not None and _utc(fx["kickoff_utc"]) + RESULT_KNOWN_AFTER > _utc(before):
+            continue
+        home, away = canonical(fx["home_team"]), canonical(fx["away_team"])
+        new_home, new_away = update_after_match(
+            get_or_default(conn, home), get_or_default(conn, away),
+            fx["score_home"], fx["score_away"], k=cfg["elo"]["k_factor"])
+        store.set_elo(conn, home, new_home, now)
+        store.set_elo(conn, away, new_away, now)

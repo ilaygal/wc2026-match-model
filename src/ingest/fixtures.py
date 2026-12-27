@@ -12,6 +12,7 @@ from typing import Any
 import requests
 
 from ..features import store
+from ..teams import canonical
 
 BASE = "https://api.football-data.org/v4"
 COMPETITION_CODE = "WC"
@@ -46,6 +47,7 @@ def normalise(raw: dict[str, Any]) -> dict[str, Any]:
     status_map = {"SCHEDULED": "scheduled", "TIMED": "scheduled",
                   "IN_PLAY": "in_play", "PAUSED": "in_play",
                   "FINISHED": "finished", "AWARDED": "finished"}
+    score_home, score_away = final_score(raw)
     return {
         "id": fx_id,
         "home_team": home,
@@ -54,12 +56,37 @@ def normalise(raw: dict[str, Any]) -> dict[str, Any]:
         "venue": raw.get("venue"),
         "stage": raw.get("stage", "").lower() or None,
         "status": status_map.get(raw.get("status", ""), "scheduled"),
+        "score_home": score_home,
+        "score_away": score_away,
         "raw": raw,
     }
 
 
+def final_score(raw: dict[str, Any]) -> tuple[int, int] | tuple[None, None]:
+    """Score of a finished match with extra time but without the shootout.
+
+    football-data.org adds shootout goals to `fullTime`, so knockout matches
+    that went past 90 minutes are summed from their parts instead.
+    """
+    if raw.get("status") not in ("FINISHED", "AWARDED"):
+        return None, None
+    score = raw["score"]
+    if score.get("duration", "REGULAR") == "REGULAR":
+        return score["fullTime"]["home"], score["fullTime"]["away"]
+    regular, extra = score.get("regularTime") or {}, score.get("extraTime") or {}
+    parts = [regular.get("home"), extra.get("home"), regular.get("away"), extra.get("away")]
+    if None in parts:
+        return None, None  # keep the match, but do not guess its score
+    return parts[0] + parts[1], parts[2] + parts[3]
+
+
 def _short(team: str) -> str:
-    """3-letter team code for use in fixture IDs. Falls back to first 3 chars."""
+    """3-letter team code for use in fixture IDs. Falls back to first 3 chars.
+
+    Fixtures and odds come from different APIs and are matched by this ID, so
+    every spelling of a team has to give the same code.
+    """
+    team = canonical(team)
     overrides = {
         "Argentina": "ARG", "Brazil": "BRA", "France": "FRA", "Spain": "ESP",
         "Portugal": "POR", "Germany": "GER", "England": "ENG",
@@ -76,6 +103,9 @@ def _short(team: str) -> str:
         "South Africa": "RSA", "Paraguay": "PAR", "Ireland": "IRL",
         "Honduras": "HON", "Jamaica": "JAM", "New Zealand": "NZL",
         "Panama": "PAN", "Cape Verde": "CPV", "Uzbekistan": "UZB",
+        "Austria": "AUT", "Bosnia and Herzegovina": "BIH", "Curacao": "CUW",
+        "DR Congo": "COD", "Haiti": "HAI", "Iraq": "IRQ", "Ivory Coast": "CIV",
+        "Jordan": "JOR", "Qatar": "QAT", "Scotland": "SCO",
     }
     return overrides.get(team, team[:3].upper())
 

@@ -9,33 +9,16 @@ from typing import Any
 
 import pandas as pd
 
+from ..ingest.fixtures import final_score
+from ..teams import canonical
+
 BOOKMAKER = "DraftKings"
 MAX_DATE_GAP_DAYS = 2  # sources disagree on the calendar day of late kick-offs
-
-# Every source spells some teams its own way. Values are the names used in
-# data/elo_initial.json, or a plain spelling for teams that file leaves out.
-TEAM_NAMES = {
-    "United States": "USA",
-    "Turkey": "Turkiye", "Türkiye": "Turkiye",
-    "Czechia": "Czech Republic",
-    "Korea Republic": "South Korea",
-    "IR Iran": "Iran",
-    "Cape Verde Islands": "Cape Verde",
-    "Bosnia & Herzegovina": "Bosnia and Herzegovina",
-    "Bosnia-Herzegovina": "Bosnia and Herzegovina",
-    "D.R. Congo": "DR Congo", "Congo DR": "DR Congo",
-    "Curaçao": "Curacao",
-    "Côte d'Ivoire": "Ivory Coast",
-}
 
 ODDS_COLUMNS = {
     "H-Avg": "avg_home", "D-Avg": "avg_draw", "A-Avg": "avg_away",
     "H-Max": "max_home", "D-Max": "max_draw", "A-Max": "max_away",
 }
-
-
-def canonical(team: str) -> str:
-    return TEAM_NAMES.get(team, team)
 
 
 def tidy_matches(sheet: pd.DataFrame, require_odds: bool = True) -> pd.DataFrame:
@@ -138,13 +121,9 @@ def football_data_org_results(raw_matches: Iterable[dict[str, Any]]) -> pd.DataF
     `score_mismatches` expects."""
     rows = []
     for m in raw_matches:
-        if m.get("status") not in ("FINISHED", "AWARDED"):
+        home, away = final_score(m)
+        if home is None:
             continue
-        score = m["score"]
-        if score.get("duration", "REGULAR") == "REGULAR":
-            home, away = score["fullTime"]["home"], score["fullTime"]["away"]
-        else:
-            home, away = (score["regularTime"][s] + score["extraTime"][s] for s in ("home", "away"))
         rows.append({"date": m["utcDate"][:10], "home_team": m["homeTeam"]["name"],
                      "away_team": m["awayTeam"]["name"], "home_score": home, "away_score": away})
     return pd.DataFrame(rows, columns=["date", "home_team", "away_team", "home_score", "away_score"])

@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS fixtures (
     venue         TEXT,
     stage         TEXT,                       -- "group" | "r32" | "r16" | ...
     status        TEXT DEFAULT 'scheduled',   -- scheduled | in_play | finished
-    score_home    INTEGER,
+    score_home    INTEGER,                    -- final score with extra time, without shootout
     score_away    INTEGER,
     raw_json      TEXT                        -- original API payload for debugging
 );
@@ -60,13 +60,17 @@ def connect(db_path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
 
 def upsert_fixture(conn: sqlite3.Connection, fx: dict[str, Any]) -> None:
     conn.execute(
-        """INSERT INTO fixtures (id, home_team, away_team, kickoff_utc, venue, stage, status, raw_json)
-           VALUES (:id, :home_team, :away_team, :kickoff_utc, :venue, :stage, :status, :raw_json)
+        """INSERT INTO fixtures (id, home_team, away_team, kickoff_utc, venue, stage, status,
+                                 score_home, score_away, raw_json)
+           VALUES (:id, :home_team, :away_team, :kickoff_utc, :venue, :stage, :status,
+                   :score_home, :score_away, :raw_json)
            ON CONFLICT(id) DO UPDATE SET
              kickoff_utc = excluded.kickoff_utc,
              venue       = excluded.venue,
              stage       = excluded.stage,
              status      = excluded.status,
+             score_home  = excluded.score_home,
+             score_away  = excluded.score_away,
              raw_json    = excluded.raw_json""",
         {
             "id": fx["id"],
@@ -76,6 +80,8 @@ def upsert_fixture(conn: sqlite3.Connection, fx: dict[str, Any]) -> None:
             "venue": fx.get("venue"),
             "stage": fx.get("stage"),
             "status": fx.get("status", "scheduled"),
+            "score_home": fx.get("score_home"),
+            "score_away": fx.get("score_away"),
             "raw_json": json.dumps(fx.get("raw", {})),
         },
     )
@@ -105,6 +111,19 @@ def latest_odds(conn: sqlite3.Connection, fixture_id: str) -> dict[tuple[str, st
 
 def get_fixture(conn: sqlite3.Connection, fixture_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM fixtures WHERE id = ?", (fixture_id,)).fetchone()
+
+
+def finished_fixtures(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Matches with a final score, oldest first."""
+    return conn.execute(
+        """SELECT * FROM fixtures
+           WHERE status = 'finished' AND score_home IS NOT NULL AND score_away IS NOT NULL
+           ORDER BY kickoff_utc, id"""
+    ).fetchall()
+
+
+def clear_elo(conn: sqlite3.Connection) -> None:
+    conn.execute("DELETE FROM elo")
 
 
 def get_elo(conn: sqlite3.Connection, team: str) -> float | None:
