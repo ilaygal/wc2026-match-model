@@ -20,40 +20,9 @@ elo:
   k_factor: 60
   home_advantage: 60      # added to home Elo, 0 for neutral WC venues
   initial_ratings_file: data/elo_initial.json
-
-# Pre-match digest cadence (minutes before kickoff).
-digest_offsets_min: [180, 30]
-
-# Markets to evaluate.
-markets:
-  - h2h          # 1X2 — bookmaker prices available
-  - totals       # over/under 2.5 — bookmaker prices available
-  # btts — no bookmaker data from free tier; model shows Elo estimate only
-
-timezone: Asia/Jerusalem
-
-# Backtest of the finished tournament. These rules were fixed before any model
-# result was computed; see notebooks/backtest.ipynb.
-backtest:
-  data_dir: data/backtest
-  first_day: 2026-06-11
-  last_day: 2026-07-19
-  sources:
-    odds_workbook: https://www.football-data.co.uk/WorldCup2026.xlsx
-    international_results: https://raw.githubusercontent.com/martj42/international_results/master/results.csv
-    espn_scoreboard: https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard
-    espn_odds: https://sports.core.api.espn.com/v2/sports/soccer/leagues/fifa.world/events/{event_id}/competitions/{event_id}/odds
-  baseline_tournaments: [2014, 2018, 2022]   # naive forecast = outcome rates here
-  totals_line: 2.5
-  unrated_team_elo: 1500      # what the pipeline uses for a team with no rating
-  hours_until_result_known: 3 # a result feeds the ratings only after this long
-  calibration_edges: [0.0, 0.15, 0.30, 0.45, 0.60, 0.75, 1.0]
-  bootstrap:
-    resamples: 10000
-    seed: 2026
-  # Sensitivity check only: ratings rebuilt from every international up to the
-  # day before the tournament, with the K-factors published by eloratings.net.
-  history_elo:
+  # How scripts/build_elo_ratings.py builds that file: every men's international
+  # up to the day before the tournament, with the K-factors eloratings.net publishes.
+  history:
     start_rating: 1500
     home_advantage: 100
     k_by_tournament:
@@ -70,3 +39,38 @@ backtest:
       CONCACAF Nations League: 40
       Friendly: 20
     k_other: 30
+
+# Pre-match digest cadence (minutes before kickoff).
+digest_offsets_min: [180, 30]
+
+# Markets to evaluate.
+markets:
+  - h2h          # 1X2 — bookmaker prices available
+  - totals       # over/under 2.5 — bookmaker prices available
+  # btts — no bookmaker data from free tier; model shows Elo estimate only
+
+timezone: Asia/Jerusalem
+
+# Every report logs its probabilities here before kick-off.
+predictions_log: data/predictions_log.csv
+
+# Backtest of the finished tournament. These rules were fixed before any model
+# result was computed; see notebooks/backtest.ipynb.
+backtest:
+  data_dir: data/backtest
+  seed_ratings_file: data/backtest/elo_seeds_2026-06-11.json   # ratings as committed before kick-off
+  first_day: 2026-06-11
+  last_day: 2026-07-19
+  sources:
+    odds_workbook: https://www.football-data.co.uk/WorldCup2026.xlsx
+    international_results: https://raw.githubusercontent.com/martj42/international_results/master/results.csv
+    espn_scoreboard: https://site.api.espn.com/apis/site/v2/sports/soccer/fifa.world/scoreboard
+    espn_odds: https://sports.core.api.espn.com/v2/sports/soccer/leagues/fifa.world/events/{event_id}/competitions/{event_id}/odds
+  baseline_tournaments: [2014, 2018, 2022]   # naive forecast = outcome rates here
+  totals_line: 2.5
+  unrated_team_elo: 1500      # what the pipeline uses for a team with no rating
+  hours_until_result_known: 3 # a result feeds the ratings only after this long
+  calibration_edges: [0.0, 0.15, 0.30, 0.45, 0.60, 0.75, 1.0]
+  bootstrap:
+    resamples: 10000
+    seed: 2026

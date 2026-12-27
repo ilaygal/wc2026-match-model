@@ -6,7 +6,9 @@ Rebuild with `python -m scripts.build_backtest_dataset`.
 |---|---|---|
 | `matches_2026.csv` | All 104 World Cup 2026 matches: scores, 1X2 odds, totals prices | football-data.co.uk (scores, 1X2), ESPN (kick-off, stage, totals) |
 | `past_world_cups.csv` | 192 matches from 2014, 2018 and 2022, used for the naive baseline | football-data.co.uk |
-| `internationals_before_2026.csv.gz` | Men's internationals up to 10 June 2026, used for one sensitivity check | [international_results](https://github.com/martj42/international_results) (CC0) |
+| `internationals_before_2026.csv.gz` | Men's internationals up to 10 June 2026, used for the live ratings and one sensitivity check | [international_results](https://github.com/martj42/international_results) (CC0) |
+| `elo_seeds_2026-06-11.json` | The project's ratings as committed before the first kick-off. The backtest uses these | This repo, commit f8a7689 |
+| `predictions_2026.csv`, `value_bets_2026.csv` | Forecasts and flagged bets, written by the notebook | `notebooks/backtest.ipynb` |
 
 ## Columns in `matches_2026.csv`
 
