@@ -981,13 +981,13 @@ async function openTournament() {
 
   document.getElementById('tournContent').innerHTML = `
     <div style="font-size:.7rem;color:#334155;margin-bottom:14px;">
-      ${d.simulations?.toLocaleString()} ${t('tourn_simul')}
+      <bdi>${d.simulations?.toLocaleString()} ${t('tourn_simul')}</bdi>
     </div>
-    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:10px;">${t('tourn_winner')}</div>
+    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:10px;"><bdi>${t('tourn_winner')}</bdi></div>
     ${wHtml}
     <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin:18px 0 10px;">${t('tourn_scorer')}</div>
     ${sHtml}
-    <div style="font-size:.63rem;color:#1a2535;margin-top:12px;">&#x26A0; ${t('tourn_note')}</div>`;
+    <div style="font-size:.63rem;color:#1a2535;margin-top:12px;"><bdi>${t('tourn_note')}</bdi></div>`;
 }
 
 function closeTournament() {
