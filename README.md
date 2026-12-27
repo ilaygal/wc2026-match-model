@@ -52,6 +52,7 @@ The full analysis, including calibration and robustness checks, is in [`notebook
 | Ingest | `src/ingest/` | Fixtures and results (football-data.org), odds (The Odds API), form, news RSS |
 | Features | `src/features/elo.py` | Elo ratings with configurable K-factor and home advantage |
 | Model | `src/model/blend.py` | Margin-corrected implied probabilities, weighted blend with Elo |
+| Tournament | `src/model/tournament.py` | Monte Carlo simulation: all group matches, official tie-breaks and the official 32-team bracket |
 | Value | `src/value.py` | Edge = p_model × odds − 1, with minimum edge and minimum probability filters |
 | Evaluation | `src/evaluation/` | Backtest dataset, walk-forward forecasts, metrics and charts |
 | Tracking | `src/tracking.py` | Saves every forecast before kick-off |
@@ -67,7 +68,7 @@ pip install -r requirements-backtest.txt
 pytest
 ```
 
-Tests cover the Elo maths, the probability blend, the value filter, a sanity check on a real fixture (Argentina vs France), team names and ratings, the prediction log, and the backtest. One test replays the whole tournament through the live code and checks that it produces the same ratings as the backtest.
+Tests cover the Elo maths, the probability blend, the value filter, a sanity check on a real fixture (Argentina vs France), team names and ratings, the prediction log, and the backtest. Another test feeds the real group scores to the tournament simulator and checks that every knockout tie up to the final comes out right. One test replays the whole tournament through the live code and checks that it produces the same ratings as the backtest.
 
 ## Run locally
 
@@ -94,7 +95,8 @@ The dry run writes a sample report to `data/sample_report.md` without sending em
 - [x] Phase 1: fixtures and odds ingest, Elo and market blend, emailed report
 - [ ] Phase 2: Poisson goal model, news signals
 - [x] Post-tournament backtest of all 104 matches (see Results)
-- [ ] Phase 3: Monte Carlo tournament simulation, automatic grading of past predictions, ROI dashboard
+- [x] Monte Carlo tournament simulation
+- [ ] Phase 3: automatic grading of past predictions, ROI dashboard
 
 ## Stack
 

@@ -1058,7 +1058,7 @@ def api_tournament():
         elo_mod.refresh_ratings(conn, cfg)
         rows = conn.execute("SELECT team, rating FROM elo").fetchall()
         elo_map = {r["team"]: r["rating"] for r in rows}
-    result = simulate_tournament(elo_map, n=4000)
+    result = simulate_tournament(elo_map)
     return jsonify(result)
 
 
