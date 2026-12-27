@@ -383,13 +383,6 @@ HTML = """<!DOCTYPE html>
   .tr-bar-bg { width:140px; background:#0c1828; border-radius:4px; height:6px; flex-shrink:0; }
   .tr-bar { height:6px; border-radius:4px; background: linear-gradient(90deg, #16a34a, #4ade80); }
   .tr-pct { font-size:.85rem; font-weight:900; color:#4ade80; width:38px; text-align:right; }
-  .scorer-row { display:flex; align-items:center; gap:10px; padding:8px 0; border-bottom:1px solid #111c2e; }
-  .scorer-row:last-child { border-bottom:none; }
-  .sr-num { font-size:1rem; font-weight:900; color:#fbbf24; width:22px; text-align:center; }
-  .sr-info { flex:1; }
-  .sr-player { font-weight:800; font-size:.88rem; }
-  .sr-team { font-size:.68rem; color:#475569; }
-  .sr-xg { font-size:.8rem; color:#60a5fa; font-weight:700; }
 
   /* ── Prob bar comparison ── */
   .prob-bar-section { margin-bottom: 14px; }
@@ -561,8 +554,8 @@ const T = {
     no_wc:'לא שיחק עדיין', played:'שיחק', scored:'הבקיע', conceded:'ספג',
     news:'חדשות', no_news:'לא נמצאו חדשות לקבוצות אלה.',
     src:'מקורות:', tourn_title:'פרדיקטור מונדיאל — 5,000 סימולציות',
-    tourn_winner:'מי יזכה?', tourn_scorer:'מלך השערים', tourn_simul:'סימולציות',
-    tourn_note:'⚠️ מבקיע הגג מוערך לפי xG קבוצתי — נתוני שחקנים מוגבלים.',
+    tourn_winner:'מי יזכה?', tourn_goals:'שערים צפויים לנבחרת', tourn_simul:'סימולציות',
+    tourn_note:'ממוצע שערים לנבחרת בטורניר שלם, מתוך הסימולציות.',
     elo_note:'דירוג כוח עולמי (Elo), מחושב ממשחקי עבר של כל הנבחרות ומתעדכן אחרי כל משחק.'
   },
   en: {
@@ -585,8 +578,8 @@ const T = {
     no_wc:'No WC matches yet', played:'played', scored:'scored', conceded:'conceded',
     news:'Latest News', no_news:'No recent news found for these teams.',
     src:'Sources:', tourn_title:'Tournament Predictor — 5,000 simulations',
-    tourn_winner:'Who Wins?', tourn_scorer:'Top Scorer Race', tourn_simul:'simulations',
-    tourn_note:'⚠️ Top scorer estimated from team xG — player data limited at free tier.',
+    tourn_winner:'Who Wins?', tourn_goals:'Expected Goals by Team', tourn_simul:'simulations',
+    tourn_note:'Average goals per team over a whole tournament, across the simulations.',
     elo_note:'Elo = global strength, built from past internationals and updated after every match.'
   }
 };
@@ -959,24 +952,13 @@ async function openTournament() {
   const res = await fetch('/api/tournament');
   const d = await res.json();
   const winners = d.top_winners || [];
-  const maxPct = winners[0]?.pct || 1;
-  const wHtml = winners.map((w, i) => `
+  const attacks = d.top_attacks || [];
+  const rows = (list, value, label) => list.map((r, i) => `
     <div class="tourn-row">
       <div class="tr-rank">${i+1}</div>
-      <div class="tr-team">${flag(w.team)} ${w.team}</div>
-      <div class="tr-bar-bg"><div class="tr-bar" style="width:${w.pct/maxPct*100}%"></div></div>
-      <div class="tr-pct">${w.pct}%</div>
-    </div>`).join('');
-
-  const scorers = d.top_scorer_picks || [];
-  const sHtml = scorers.map((p, i) => `
-    <div class="scorer-row">
-      <div class="sr-num">${['&#x1F947;','&#x1F948;','&#x1F949;'][i] || (i+1)}</div>
-      <div class="sr-info">
-        <div class="sr-player">${p.player}</div>
-        <div class="sr-team">${flag(p.team)} ${p.team}</div>
-      </div>
-      <div class="sr-xg">&#x26BD; ${p.xg} xG</div>
+      <div class="tr-team">${flag(r.team)} ${r.team}</div>
+      <div class="tr-bar-bg"><div class="tr-bar" style="width:${value(r)/value(list[0])*100}%"></div></div>
+      <div class="tr-pct">${label(r)}</div>
     </div>`).join('');
 
   document.getElementById('tournContent').innerHTML = `
@@ -984,9 +966,9 @@ async function openTournament() {
       <bdi>${d.simulations?.toLocaleString()} ${t('tourn_simul')}</bdi>
     </div>
     <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin-bottom:10px;"><bdi>${t('tourn_winner')}</bdi></div>
-    ${wHtml}
-    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin:18px 0 10px;">${t('tourn_scorer')}</div>
-    ${sHtml}
+    ${rows(winners, r => r.pct, r => r.pct + '%')}
+    <div style="font-weight:900;font-size:.72rem;color:#475569;text-transform:uppercase;letter-spacing:1.2px;margin:18px 0 10px;"><bdi>${t('tourn_goals')}</bdi></div>
+    ${rows(attacks, r => r.xg, r => r.xg.toFixed(1))}
     <div style="font-size:.63rem;color:#1a2535;margin-top:12px;"><bdi>${t('tourn_note')}</bdi></div>`;
 }
 

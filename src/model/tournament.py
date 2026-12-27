@@ -189,9 +189,6 @@ def simulate_tournament(elo_ratings: dict[str, float], n: int = SIMULATIONS) -> 
 
     return {
         "top_winners": [{"team": team, "pct": round(count / n * 100, 1)} for team, count in wins.most_common(8)],
-        "top_scorer_picks": [
-            {"team": team, "player": TOP_PLAYERS.get(team, [team + " striker"])[0], "xg": round(total / n, 2)}
-            for team, total in xg_total.most_common(5)
-        ],
+        "top_attacks": [{"team": team, "xg": round(total / n, 2)} for team, total in xg_total.most_common(5)],
         "simulations": n,
     }

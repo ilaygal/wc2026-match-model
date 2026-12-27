@@ -9,6 +9,7 @@ import pytest
 
 from src.features.elo import three_way_probabilities
 from src.model import tournament
+from src.model.scores import expected_goals
 
 MATCHES = Path(__file__).parents[1] / "data/backtest/matches_2026.csv"
 KNOCKOUT_ROUNDS = ["round-of-32", "round-of-16", "quarterfinals", "semifinals", "final"]
@@ -100,3 +101,12 @@ def test_equal_teams_have_equal_chances():
     ratings = {team: 1800 for teams in tournament.KNOWN_GROUPS.values() for team in teams}
     top = tournament.simulate_tournament(ratings, n=3000)["top_winners"]
     assert top[0]["pct"] < 3.5  # 1 in 48 is 2.1%
+
+
+def test_goal_table_lists_teams_with_their_goals_per_tournament():
+    random.seed(1)
+    ratings = {team: 1500 for teams in tournament.KNOWN_GROUPS.values() for team in teams} | {"Haiti": 4000}
+    table = tournament.simulate_tournament(ratings, n=50)["top_attacks"]
+    goals_per_match = expected_goals(4000, 1500)[0]
+    assert table[0] == {"team": "Haiti", "xg": pytest.approx(8 * goals_per_match)}  # champions play 8 matches
+    assert all(set(row) == {"team", "xg"} for row in table)
