@@ -5,11 +5,11 @@ A Python pipeline that estimates match-outcome probabilities for FIFA World Cup 
 For each upcoming match it:
 
 1. **Ingests data from APIs**: fixtures, bookmaker odds, recent team form and news.
-2. **Rates teams with Elo.** An update function exists, but the live pipeline does not call it yet, so ratings stay at their starting values.
+2. **Rates teams with Elo**, starting from ratings built on every men's international since 1872 and updated after every finished match.
 3. **Converts odds to implied probabilities**, correcting for the bookmaker margin (overround).
 4. **Blends the two signals** (Elo and market consensus) into a final probability per market: match result (1X2) and over/under 2.5 goals.
 5. **Flags mispriced odds**, where the model's probability times the decimal odds clears a configurable edge threshold.
-6. **Renders a pre-match report** and emails it before kick-off.
+6. **Logs the forecast** to `data/predictions_log.csv` before kick-off, then **emails a pre-match report**.
 
 The tool is decision support only. It does not place bets.
 
@@ -37,11 +37,13 @@ Lower log loss and Brier score are better.
 
 ![Cumulative ROI of flagged bets](docs/img/cumulative_roi.png)
 
-**Limitations.** This is one tournament of 104 matches, so a handful of different results would change the numbers. The odds are near-closing averages: the pipeline would have seen slightly earlier prices, and nobody can actually bet at the average. The starting ratings were typed by hand, and 10 of the 48 teams had none. Two scores in the source counted extra-time goals as 90-minute goals, the final among them. I corrected both and checked every score against a second source.
+**Limitations.** This is one tournament of 104 matches, so a handful of different results would change the numbers. The odds are near-closing averages: the pipeline would have seen slightly earlier prices, and nobody can actually bet at the average. The June ratings were typed by hand, and 10 of the 48 teams had none. Two scores in the source counted extra-time goals as 90-minute goals, the final among them. I corrected both and checked every score against a second source.
 
-**What I would change:** start from the market and make any other signal earn its weight on past tournaments, rebuild ratings from match history, and store every prediction before kick-off.
+**What the backtest led me to fix:** ratings are now built from match history, so no team is missing one. Elo updates after every match. Team names line up across data sources. Every forecast is saved before kick-off. The table above still describes the June version. With the new ratings the blend improves to 0.893 log loss, which is still behind the market.
 
-The full analysis, including calibration and robustness checks, is in [`notebooks/backtest.ipynb`](notebooks/backtest.ipynb). The data is in [`data/backtest/`](data/backtest/), and can be rebuilt with `python -m scripts.build_backtest_dataset`.
+**Still to do:** start from the market and make any other signal earn its weight on past tournaments.
+
+The full analysis, including calibration and robustness checks, is in [`notebooks/backtest.ipynb`](notebooks/backtest.ipynb). The data is in [`data/backtest/`](data/backtest/), and can be rebuilt with `python -m scripts.build_backtest_dataset`. The live ratings are rebuilt with `python -m scripts.build_elo_ratings`.
 
 ## How it works
 
@@ -52,6 +54,7 @@ The full analysis, including calibration and robustness checks, is in [`notebook
 | Model | `src/model/blend.py` | Margin-corrected implied probabilities, weighted blend with Elo |
 | Value | `src/value.py` | Edge = p_model × odds − 1, with minimum edge and minimum probability filters |
 | Evaluation | `src/evaluation/` | Backtest dataset, walk-forward forecasts, metrics and charts |
+| Tracking | `src/tracking.py` | Saves every forecast before kick-off |
 | Delivery | `src/delivery/` | Jinja2 report, Gmail delivery |
 | Schedule | `.github/workflows/` | GitHub Actions job (currently manual trigger) |
 
@@ -64,7 +67,7 @@ pip install -r requirements-backtest.txt
 pytest
 ```
 
-Tests cover the Elo maths, the probability blend, the value filter, a sanity check on a real fixture (Argentina vs France), and the backtest: metrics, data cleaning, and a check that no match is forecast with results from its own future.
+Tests cover the Elo maths, the probability blend, the value filter, a sanity check on a real fixture (Argentina vs France), team names and ratings, the prediction log, and the backtest. One test replays the whole tournament through the live code and checks that it produces the same ratings as the backtest.
 
 ## Run locally
 
