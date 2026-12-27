@@ -26,21 +26,19 @@ from src.model.blend import blend_probabilities
 from src.model.scores import top_scores
 from src.model.tournament import simulate_tournament, TOP_PLAYERS
 from src.value import find_value
-from src.delivery import email as email_mod
-from src.delivery.render import build_subject, render_report
 
 load_dotenv()
 app = Flask(__name__)
-cfg = yaml.safe_load(Path("config.yml").read_text())
+cfg = yaml.safe_load(Path("config.yml").read_text(encoding="utf-8"))
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
 def _analyse(fx_id: str) -> dict:
     with store.connect() as conn:
-        elo_mod.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
         fx = conn.execute("SELECT * FROM fixtures WHERE id=?", (fx_id,)).fetchone()
         if not fx:
             return {"error": "Fixture not found"}
+        elo_mod.refresh_ratings(conn, cfg, before=fx["kickoff_utc"])
         home, away = fx["home_team"], fx["away_team"]
         odds = store.latest_odds(conn, fx_id)
         probs = blend_probabilities(
@@ -565,7 +563,7 @@ const T = {
     src:'מקורות:', tourn_title:'פרדיקטור מונדיאל — 5,000 סימולציות',
     tourn_winner:'מי יזכה?', tourn_scorer:'מלך השערים', tourn_simul:'סימולציות',
     tourn_note:'⚠️ מבקיע הגג מוערך לפי xG קבוצתי — נתוני שחקנים מוגבלים.',
-    elo_note:'Elo = דירוג כוח עולמי. מובילים: ארגנטינה ~2150, ברזיל/צרפת ~2090.'
+    elo_note:'דירוג כוח עולמי (Elo), מחושב ממשחקי עבר של כל הנבחרות ומתעדכן אחרי כל משחק.'
   },
   en: {
     title:'World Cup 2026', sub:'Smart Betting Analysis', sync:'Sync', predict:'Predictor',
@@ -589,7 +587,7 @@ const T = {
     src:'Sources:', tourn_title:'Tournament Predictor — 5,000 simulations',
     tourn_winner:'Who Wins?', tourn_scorer:'Top Scorer Race', tourn_simul:'simulations',
     tourn_note:'⚠️ Top scorer estimated from team xG — player data limited at free tier.',
-    elo_note:'Elo = global strength. Top: Argentina ~2150, Brazil/France ~2090.'
+    elo_note:'Elo = global strength, built from past internationals and updated after every match.'
   }
 };
 
@@ -910,7 +908,7 @@ function renderAnalysis(d) {
           ${formDots(d.form_away)}
         </div>
       </div>
-      <div style="font-size:.65rem;color:#1a2535;margin-top:8px;">&#x2139; ${t('elo_note')}</div>
+      <div style="font-size:.65rem;color:#1a2535;margin-top:8px;">&#x2139; <bdi>${t('elo_note')}</bdi></div>
     </div>`;
 
   // ── News ──────────────────────────────────────────────────────────────────
@@ -1032,9 +1030,9 @@ def _run_sync():
     _sync_status["running"] = True
     try:
         with store.connect() as conn:
-            elo_mod.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
             n_fx = ingest_fixtures.sync(conn)
             n_odds = ingest_odds.sync(conn)
+            elo_mod.refresh_ratings(conn, cfg)
         _sync_status["message"] = f"Done — {n_fx} fixtures, {n_odds} odds rows"
     except Exception as e:
         _sync_status["message"] = f"Error: {e}"
@@ -1057,7 +1055,7 @@ def api_sync_status():
 @app.route("/api/tournament")
 def api_tournament():
     with store.connect() as conn:
-        elo_mod.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
+        elo_mod.refresh_ratings(conn, cfg)
         rows = conn.execute("SELECT team, rating FROM elo").fetchall()
         elo_map = {r["team"]: r["rating"] for r in rows}
     result = simulate_tournament(elo_map, n=4000)
@@ -1067,28 +1065,12 @@ def api_tournament():
 @app.route("/api/send-email/<fixture_id>", methods=["POST"])
 def api_send_email(fixture_id):
     try:
-        data = _analyse(fixture_id)
-        if "error" in data:
-            return jsonify({"ok": False, "error": data["error"]})
-        # Build full text report for email
+        from src.pipeline import send_report
         with store.connect() as conn:
-            elo_mod.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
             fx = conn.execute("SELECT * FROM fixtures WHERE id=?", (fixture_id,)).fetchone()
-            odds = store.latest_odds(conn, fixture_id)
-            probs = blend_probabilities(
-                data["home"], data["away"],
-                get_or_default(conn, data["home"]), get_or_default(conn, data["away"]),
-                0.0, odds, cfg["blend"],
-            )
-            bets = find_value(probs, odds, cfg["value"]["min_edge"], cfg["value"]["min_probability"])
-            from src.pipeline import _build_context
-            ctx = _build_context(
-                data["home"], data["away"], fx["kickoff_utc"],
-                fx["venue"], fx["stage"], probs, bets, cfg, odds,
-            )
-            body = render_report(ctx)
-            subject = build_subject(data["home"], data["away"], bets[0] if bets else None)
-            email_mod.send(subject, body)
+            if not fx:
+                return jsonify({"ok": False, "error": "Fixture not found"})
+            send_report(conn, fx, cfg)
         return jsonify({"ok": True})
     except Exception as exc:
         return jsonify({"ok": False, "error": str(exc)})

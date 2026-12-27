@@ -3,6 +3,9 @@ name: Pre-match digest (disabled)
 on:
   workflow_dispatch:   # manual only — automated email disabled
 
+permissions:
+  contents: write   # to commit data/predictions_log.csv
+
 jobs:
   fire:
     runs-on: ubuntu-latest
@@ -22,3 +25,15 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           REPORT_TO_EMAIL: ${{ secrets.REPORT_TO_EMAIL }}
         run: python -m src.pipeline --fire
+      # The runner is thrown away afterwards, so the log is committed. The commit
+      # time also shows that each forecast was made before kick-off.
+      - name: Save prediction log
+        if: always()
+        run: |
+          [ -f data/predictions_log.csv ] || exit 0
+          git add data/predictions_log.csv
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Log pre-match predictions"
+          git push

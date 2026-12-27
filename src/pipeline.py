@@ -30,6 +30,7 @@ import pytz
 import yaml
 from dotenv import load_dotenv
 
+from . import tracking
 from .delivery import email as email_mod
 from .delivery.render import build_subject, render_report, write_sample
 from .features import elo, store
@@ -53,7 +54,9 @@ def _kickoff_local(iso_utc: str, tz_name: str) -> str:
     return local.strftime("%a %d %b %H:%M %Z")
 
 
-def _bets_for_fixture(conn, fx_id: str, home: str, away: str, cfg: dict) -> tuple:
+def _bets_for_fixture(conn, fx_id: str, home: str, away: str, kickoff_iso: str, cfg: dict) -> tuple:
+    # Loaded here, not by the callers, so no entry point can run without ratings.
+    elo.refresh_ratings(conn, cfg, before=kickoff_iso)
     r_home = get_or_default(conn, home)
     r_away = get_or_default(conn, away)
     odds_map = store.latest_odds(conn, fx_id)
@@ -97,10 +100,28 @@ def _build_context(home: str, away: str, kickoff_iso: str, venue: str | None,
     }
 
 
+def send_report(conn, fx, cfg: dict, now: datetime | None = None) -> str:
+    """Log the forecast for one stored fixture, then email it. Returns the subject.
+
+    Logging comes first so a mail failure cannot leave a forecast unrecorded.
+    """
+    home, away = fx["home_team"], fx["away_team"]
+    probs, bets, odds_map = _bets_for_fixture(conn, fx["id"], home, away, fx["kickoff_utc"], cfg)
+    tracking.log_predictions(
+        Path(cfg["predictions_log"]), fx, probs, odds_map,
+        flagged={(b.market, b.selection) for b in bets},
+        ratings=(get_or_default(conn, home), get_or_default(conn, away)),
+        now=now or datetime.now(timezone.utc),
+    )
+    ctx = _build_context(home, away, fx["kickoff_utc"], fx["venue"], fx["stage"], probs, bets, cfg, odds_map)
+    subject = build_subject(home, away, bets[0] if bets else None)
+    email_mod.send(subject, render_report(ctx))
+    return subject
+
+
 def cmd_dry_run(cfg: dict) -> None:
     """Synthesize a fixture + odds entirely in memory and render a sample."""
     with store.connect() as conn:
-        elo.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
         # Fake a Brazil vs Argentina fixture in 3h.
         kickoff = (datetime.now(timezone.utc) + timedelta(hours=3)).isoformat()
         fx_id = "BRA-ARG-sample"
@@ -121,7 +142,7 @@ def cmd_dry_run(cfg: dict) -> None:
                 "fixture_id": fx_id, "market": market, "selection": sel,
                 "decimal_odds": price, "bookmaker": "sample", "fetched_at": now,
             })
-        probs, bets, odds_map = _bets_for_fixture(conn, fx_id, "Brazil", "Argentina", cfg)
+        probs, bets, odds_map = _bets_for_fixture(conn, fx_id, "Brazil", "Argentina", kickoff, cfg)
         ctx = _build_context("Brazil", "Argentina", kickoff,
                              "MetLife Stadium, NJ", "group", probs, bets, cfg, odds_map)
         report = render_report(ctx)
@@ -136,31 +157,20 @@ def cmd_dry_run(cfg: dict) -> None:
 
 def cmd_sync(cfg: dict) -> None:
     with store.connect() as conn:
-        elo.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
         n_fx = ingest_fixtures.sync(conn)
         n_odds = ingest_odds.sync(conn)
+        elo.refresh_ratings(conn, cfg)
         print(f"Fixtures synced: {n_fx}, odds rows: {n_odds}")
 
 
 def cmd_fire_one(cfg: dict, fixture_id: str) -> None:
     """Force-send digest for a specific fixture ID, ignoring time window."""
     with store.connect() as conn:
-        elo.seed_from_file(conn, Path(cfg["elo"]["initial_ratings_file"]))
         fx = conn.execute("SELECT * FROM fixtures WHERE id = ?", (fixture_id,)).fetchone()
         if not fx:
             print(f"Fixture not found: {fixture_id}")
             return
-        probs, bets, odds_map = _bets_for_fixture(
-            conn, fx["id"], fx["home_team"], fx["away_team"], cfg
-        )
-        ctx = _build_context(
-            fx["home_team"], fx["away_team"], fx["kickoff_utc"],
-            fx["venue"], fx["stage"], probs, bets, cfg, odds_map,
-        )
-        body = render_report(ctx)
-        subject = build_subject(fx["home_team"], fx["away_team"], bets[0] if bets else None)
-        email_mod.send(subject, body)
-        print(f"Sent: {subject}")
+        print(f"Sent: {send_report(conn, fx, cfg)}")
 
 
 def cmd_fire(cfg: dict) -> None:
@@ -183,17 +193,7 @@ def cmd_fire(cfg: dict) -> None:
             ko = datetime.fromisoformat(fx["kickoff_utc"].replace("Z", "+00:00"))
             if not any(lo <= ko <= hi for lo, hi in target_windows):
                 continue
-            probs, bets, odds_map = _bets_for_fixture(
-                conn, fx["id"], fx["home_team"], fx["away_team"], cfg
-            )
-            ctx = _build_context(
-                fx["home_team"], fx["away_team"], fx["kickoff_utc"],
-                fx["venue"], fx["stage"], probs, bets, cfg, odds_map,
-            )
-            body = render_report(ctx)
-            subject = build_subject(fx["home_team"], fx["away_team"], bets[0] if bets else None)  # noqa
-            email_mod.send(subject, body)
-            print(f"Sent: {subject}")
+            print(f"Sent: {send_report(conn, fx, cfg)}")
 
 
 def main(argv: list[str] | None = None) -> int:
