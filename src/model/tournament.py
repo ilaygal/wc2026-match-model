@@ -16,21 +16,21 @@ from .scores import expected_goals
 
 SIMULATIONS = 5000
 
-# Known WC 2026 group assignments (32 teams → 8 groups)
-# Populated from the fixture DB; fallback hardcoded below
+# The WC 2026 draw: 48 teams in 12 groups. Names match data/elo_initial.json;
+# tests/test_tournament.py checks the groups against the matches played.
 KNOWN_GROUPS: dict[str, list[str]] = {
-    "A": ["USA", "Panama", "Honduras", "Jamaica"],
-    "B": ["Mexico", "Ecuador", "Venezuela", "Canada"],
-    "C": ["Uruguay", "Bolivia", "Peru", "Czech Republic"],
-    "D": ["Brazil", "Paraguay", "Colombia", "Costa Rica"],
-    "E": ["Argentina", "Chile", "Ecuador", "Venezuela"],
-    "F": ["Germany", "Netherlands", "Belgium", "Austria"],
-    "G": ["France", "England", "Portugal", "Spain"],
-    "H": ["Morocco", "Tunisia", "Senegal", "Egypt"],
-    "I": ["Japan", "South Korea", "Australia", "Iran"],
-    "J": ["Saudi Arabia", "Qatar", "Iraq", "Kuwait"],
-    "K": ["Cameroon", "Nigeria", "Ghana", "Ivory Coast"],
-    "L": ["Serbia", "Croatia", "Slovenia", "Slovakia"],
+    "A": ["Mexico", "South Africa", "South Korea", "Czech Republic"],
+    "B": ["Canada", "Bosnia and Herzegovina", "Qatar", "Switzerland"],
+    "C": ["Brazil", "Morocco", "Haiti", "Scotland"],
+    "D": ["USA", "Paraguay", "Australia", "Turkiye"],
+    "E": ["Germany", "Curacao", "Ivory Coast", "Ecuador"],
+    "F": ["Netherlands", "Japan", "Sweden", "Tunisia"],
+    "G": ["Belgium", "Egypt", "Iran", "New Zealand"],
+    "H": ["Spain", "Cape Verde", "Saudi Arabia", "Uruguay"],
+    "I": ["France", "Senegal", "Iraq", "Norway"],
+    "J": ["Argentina", "Algeria", "Austria", "Jordan"],
+    "K": ["Portugal", "DR Congo", "Uzbekistan", "Colombia"],
+    "L": ["England", "Croatia", "Ghana", "Panama"],
 }
 
 # WC 2026 top-billed players per team (for goal-scorer display)
